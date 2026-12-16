@@ -6,6 +6,7 @@ import { textures, WALL_SIZE, WALL_MEAN, ATLAS_GLSL } from './materials';
 
 export const buildingUniforms = {
   uNight: { value: 0 },
+  uTime: { value: 0 },
   uSky: { value: new THREE.Color(0.7, 0.8, 0.9) },
   uFacade: { value: null as THREE.Texture | null },
   uBays: { value: FACADE_BAYS.map(([w, h]) => new THREE.Vector2(w, h)) },
@@ -41,6 +42,7 @@ varying float vStyle;
 varying vec3 vWPos;
 varying vec3 vWNor;
 uniform float uNight;
+uniform float uTime;
 uniform vec3 uSky;
 uniform sampler2D uFacade;
 uniform vec2 uBays[8];
@@ -116,6 +118,35 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
     bumpN = normalize(mix(bumpN, vWNor, g));
     shopLit = s == 7.0 ? 1.0 : 0.0;
     farFade = far;
+  } else if (st >= 246.5 && st < 251.5) {
+    // landmark materials without windows: 247 concrete (lit in colour at night), 248 concrete,
+    // 249 stone, 250 red brick, 251 copper roof (green patina)
+    vec3 T = abs(vWNor.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), vWNor));
+    vec3 B = abs(vWNor.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec2 uvM = abs(vWNor.y) > 0.9 ? vWPos.xz : vFuv;
+    if (st == 251.0) {
+      float n = h21(floor(uvM * vec2(1.0, 2.5)));
+      diffuseColor.rgb *= 0.85 + 0.25 * n;
+    } else {
+      float cell = st == 249.0 ? 3.0 : st == 250.0 ? 0.0 : 4.0;
+      diffuseColor.rgb = photoWall(cell, uvM, diffuseColor.rgb, 0.85, vWNor, T, B);
+    }
+    if (st == 247.0) {
+      // the CN Tower's coloured night lighting, slowly cycling up the shaft
+      float h = fract(uTime * 0.03 + vWPos.y * 0.002);
+      vec3 hue = clamp(abs(fract(h + vec3(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+      glassGlow = hue * uNight * 0.55;
+    }
+  } else if (st == 252.0) {
+    // mirror glass (Royal Bank Plaza gold): mostly reflection, tinted by the glass colour
+    vec3 V = normalize(cameraPosition - vWPos);
+    vec3 R = reflect(-V, vWNor);
+    float fres = pow(1.0 - clamp(dot(V, vWNor), 0.0, 1.0), 2.0);
+    vec3 env = mix(vec3(0.12, 0.11, 0.1), uSky, smoothstep(-0.1, 0.4, R.y));
+    float band = step(0.15, fract(vWPos.y / 3.6)); // floor lines
+    glassGlow = env * diffuseColor.rgb * (0.9 + 1.4 * fres) * (0.8 + 0.2 * band) * (1.0 - uNight * 0.7);
+    diffuseColor.rgb *= 0.18;
+    winMask = 1.0 - band; winRnd = h21(floor(vec2(vFuv.x / 2.0, vWPos.y / 3.6)));
   } else if (st < 253.5) {
     // plain (hand-made landmarks)
   } else if (st < 254.5) {

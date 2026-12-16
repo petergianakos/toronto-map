@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { project } from './world/projection';
 import { ChunkStreamer, type MapIndex } from './world/streaming';
 import { createGround } from './world/terrain';
-import { createLandmarks } from './world/landmarks';
+import { createLandmarks, updateLandmarks } from './world/landmarks';
 import { buildingUniforms } from './world/buildings';
 import { Car } from './player/car';
 import { ChaseCamera } from './player/camera';
@@ -247,6 +247,7 @@ async function boot() {
       }
     }
     sky.update(dt, camera, focus);
+    if (landmarks.visible) updateLandmarks(performance.now() / 1000, sky.night);
     sky.updateEnv(renderer);
     if (mode !== 'real') {
       props.update(fx, fz, sky.night, performance.now() / 1000);

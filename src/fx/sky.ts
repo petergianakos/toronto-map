@@ -129,6 +129,7 @@ export class Sky {
     this.night = 1 - THREE.MathUtils.smoothstep(elev, -0.12, 0.12);
     this.uniforms.uNight.value = this.night;
     buildingUniforms.uNight.value = this.night;
+    buildingUniforms.uTime.value = performance.now() / 1000;
     this.fog.color.copy(k.hor).lerp(k.top, 0.25);
     this.dome.position.copy(camera.position);
     this.envTimer -= dt;

@@ -77,7 +77,17 @@ vec3 groundTex(float cell, vec2 p) {
     // the open ground between everything: tired urban lawn with worn, earthy patches
     vec3 gr = groundTex(2.0, p) * vec3(0.6, 0.76, 0.48);
     vec3 dirt = groundTex(3.0, p) * 1.1;
-    diffuseColor.rgb = mix(gr, dirt, smoothstep(0.62, 0.85, big) * 0.7) * 0.85;
+    vec3 lawn = mix(gr, dirt, smoothstep(0.62, 0.85, big) * 0.7) * 0.85;
+    // downtown, the space between buildings is paved (plazas, forecourts, lanes); parks stay green
+    float core = length((p - vec2(-200.0, -900.0)) / vec2(1500.0, 2100.0));
+    float paved = 1.0 - smoothstep(0.85, 1.1, core);
+    if (paved > 0.0) {
+      vec3 n0 = bumpN;
+      vec3 a = groundTex(1.0, p * 0.7);
+      vec3 pave = vec3(dot(a, vec3(0.3, 0.55, 0.15))) * vec3(0.98, 0.97, 0.94) * 1.65 * (0.85 + 0.25 * big);
+      diffuseColor.rgb = mix(lawn, pave, paved);
+      bumpN = normalize(mix(n0, bumpN, paved));
+    } else diffuseColor.rgb = lawn;
   }
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
