@@ -132,6 +132,6 @@ if (bumpN != vec3(0.0)) normal = normalize((viewMatrix * vec4(bumpN, 0.0)).xyz);
   // about a quarter of office/condo windows lit, warm and dim (bright white panes look fake and bloom out)
   float on = step(shopLit > 0.5 ? 0.15 : 0.72, winRnd) * winMask * uNight * (1.0 - 0.6 * farFade);
   vec3 warm = mix(vec3(1.0, 0.62, 0.3), vec3(0.9, 0.78, 0.6), fract(winRnd * 7.3));
-  totalEmissiveRadiance += warm * on * (shopLit > 0.5 ? 0.8 : 0.18 + 0.27 * fract(winRnd * 3.1));
+  totalEmissiveRadiance += warm * on * (shopLit > 0.5 ? 0.16 : 0.16 + 0.22 * fract(winRnd * 3.1));
 }`);
 };

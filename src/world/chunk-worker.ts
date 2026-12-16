@@ -1,6 +1,7 @@
 // Web Worker: fetches a chunk file and builds all of its geometry off the main thread.
 import earcut from 'earcut';
 import { BuildingBuilder, addBuilding } from './building-geom';
+import { placeProps } from './props-placement';
 import { CHUNK_SIZE } from './projection';
 import type { BuiltChunk, ChunkData, GeomArrays } from './chunk-types';
 import { COLLISION_CELL, WATER_RES, cellKey } from './chunk-types';
@@ -62,10 +63,11 @@ function ringArea(r: number[]) {
 }
 
 // ---------------- buildings ----------------
-function buildBuildings(data: ChunkData, ox: number, oz: number, edges: number[]) {
+function buildBuildings(data: ChunkData, ox: number, oz: number, edges: number[], rings: number[][]) {
   const items = data.b.map((b) => {
     const ring = decode(b, 7, ox, oz);
     const area = Math.abs(ringArea(ring));
+    if (b[2] < 20) rings.push(ring); // footprints that reach the ground (min height under 2 m)
     return { rec: b, ring, big: b[0] / 10 >= 18 || area > 900 };
   });
   // big buildings first, so the cheap distant version is just a shorter draw range
@@ -271,22 +273,29 @@ self.onmessage = async (ev: MessageEvent<{ key: string; url: string }>) => {
     const text = await res.text();
     const data = JSON.parse(text) as ChunkData;
     const edges: number[] = [];
-    const b = buildBuildings(data, ox, oz, edges);
+    const rings: number[][] = [];
+    const b = buildBuildings(data, ox, oz, edges, rings);
     const f = buildFlat(data, ox, oz);
     const grid = collisionGrid(edges);
     const water = waterMask(f.waterPolys, f.roads, ox, oz);
+    const props = placeProps({
+      ox, oz, buildings: rings, roads: f.roads, water,
+      greens: data.g.map((g) => ({ kind: g[0] as number, rings: (g.slice(1) as number[][]).map((r) => decode(r, 0, ox, oz)) })),
+      trees: data.t ?? [], lamps: data.k ?? [], signals: data.s ?? [],
+    }, 4000);
     const roads = f.roads.filter((r) => r.c !== 8).map((r) => ({ c: r.c, p: new Float32Array(r.p) }));
     const out: BuiltChunk = {
       key, ok: true, bytes: text.length,
       buildings: b.geom, buildingsLodCount: b.lodCount,
       flat: f.geom, flatLodCount: f.lodCount,
       cellKeys: grid.keys, cellStarts: grid.starts, cellEdges: grid.edges,
-      water, roads,
+      water, roads, props,
     };
     const transfer: Transferable[] = [
       out.buildings.position.buffer, out.buildings.normal!.buffer, out.buildings.color.buffer, out.buildings.index.buffer,
       out.buildings.uv!.buffer, out.buildings.style!.buffer,
       out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer, out.flat.style!.buffer,
+      props.trees.buffer, props.lamps.buffer, props.signals.buffer,
       grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer),
     ];
     (self as unknown as Worker).postMessage(out, transfer);

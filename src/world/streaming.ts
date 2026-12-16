@@ -28,6 +28,7 @@ interface LoadedChunk {
   bFull: number;
   fFull: number;
   roads: { c: number; p: Float32Array }[];
+  props: BuiltChunk["props"];
 }
 
 function toGeometry(g: GeomArrays): THREE.BufferGeometry {
@@ -44,6 +45,8 @@ function toGeometry(g: GeomArrays): THREE.BufferGeometry {
 
 export class ChunkStreamer {
   readonly loaded = new Map<string, LoadedChunk>();
+  /** bumps whenever a chunk is added or removed */
+  version = 0;
   private pending = new Set<string>();
   private queue: string[] = [];
   private available: Set<string>;
@@ -156,9 +159,10 @@ export class ChunkStreamer {
     const c: LoadedChunk = {
       key: d.key, cx, cz, group, buildings, flat,
       bLod: d.buildingsLodCount, fLod: d.flatLodCount, bFull: d.buildings.index.length, fFull: d.flat.index.length,
-      roads: d.roads,
+      roads: d.roads, props: d.props,
     };
     this.loaded.set(d.key, c);
+    this.version++;
     this.bytesLoaded += d.bytes;
     this.applyLod(c, dist);
   }
@@ -171,6 +175,7 @@ export class ChunkStreamer {
     c.flat.geometry.dispose();
     removeChunkCollision(key);
     this.loaded.delete(key);
+    this.version++;
   }
 
   get busyCount() {

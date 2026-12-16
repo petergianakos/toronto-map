@@ -82,11 +82,22 @@ export class Car {
     mesh.castShadow = true;
     this.group.add(mesh);
     // fake headlight pool on the road (cheap, no real light)
+    // soft beam: bright just ahead of the bumper, fading out down the road
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 128;
+    const cx = cv.getContext('2d')!;
+    cx.scale(1, 2); // an ellipse, twice as long as it is wide
+    const g = cx.createRadialGradient(32, 50, 2, 32, 34, 30);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.3)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    cx.fillStyle = g;
+    cx.fillRect(0, 0, 64, 64);
     const pool = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2).scale(3.2, 1, 7),
-      new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.PlaneGeometry(9, 22).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), color: 0xfff0c8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
-    pool.position.set(0, 0.05, -9);
+    pool.position.set(0, 0.05, -13);
     pool.renderOrder = 1.5;
     this.glow = pool;
     this.group.add(pool);
@@ -186,7 +197,7 @@ export class Car {
     if (this.ground) this.followGround(dt);
 
     this.tailMat.color.setRGB(input.throttle < 0 && vf > 0 ? 3 : 1.4, 0.05, 0.05);
-    (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.1;
+    (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.45;
     this.sync();
   }
 
