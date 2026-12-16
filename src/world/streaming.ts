@@ -35,6 +35,8 @@ function toGeometry(g: GeomArrays): THREE.BufferGeometry {
   geo.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
   if (g.normal) geo.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(g.color, 3, true));
+  if (g.uv) geo.setAttribute('fuv', new THREE.BufferAttribute(g.uv, 2));
+  if (g.style) geo.setAttribute('style', new THREE.BufferAttribute(g.style, 1));
   geo.setIndex(new THREE.BufferAttribute(g.index, 1));
   geo.computeBoundingSphere();
   return geo;

@@ -4,6 +4,7 @@ import { project } from './world/projection';
 import { ChunkStreamer, type MapIndex } from './world/streaming';
 import { createGround } from './world/terrain';
 import { createLandmarks } from './world/landmarks';
+import { buildingUniforms } from './world/buildings';
 import { Car } from './player/car';
 import { ChaseCamera } from './player/camera';
 import { input, onKey, updateInput } from './player/input';
@@ -229,6 +230,7 @@ async function boot() {
       }
     }
     sky.update(dt, camera, focus);
+    buildingUniforms.uSky.value.copy(sky.fog.color);
     post.render(sky.night);
     hud.update(car.speed, sky.clock, fps);
     minimap.update(performance.now(), fx, fz, chase.free ? 0 : car.heading);

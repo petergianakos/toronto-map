@@ -25,7 +25,7 @@ RAIL = {'rail', 'subway', 'light_rail', 'tram'}
 PLACES = {'neighbourhood', 'suburb', 'quarter'}
 
 def wanted_area(t):
-    if t.get('building', 'no') != 'no':
+    if t.get('building', 'no') != 'no' or t.get('building:part', 'no') != 'no':
         return True
     if t.get('natural') == 'water' and t.get('name') != 'Lake Ontario':
         return True
@@ -65,6 +65,11 @@ class H(osmium.SimpleHandler):
 
     def node(self, n):
         t = n.tags
+        point = t.get('natural') == 'tree' or t.get('highway') in ('street_lamp', 'traffic_signals')
+        if point and n.location.valid() and inside(n.location.lat, n.location.lon):
+            keep = {k: t[k] for k in ('natural', 'highway', 'height', 'leaf_type') if k in t}
+            self.put(n.location.lat, n.location.lon, {'type': 'node', 'id': n.id, 'lat': round(n.location.lat, 7), 'lon': round(n.location.lon, 7), 'tags': keep})
+            return
         if t.get('place') in PLACES and 'name' in t and n.location.valid() and inside(n.location.lat, n.location.lon):
             self.extras.append({'type': 'node', 'id': n.id, 'lat': n.location.lat, 'lon': n.location.lon,
                                 'tags': {'name': t['name'], 'place': t['place']}})
@@ -74,7 +79,7 @@ class H(osmium.SimpleHandler):
         kind = None
         if 'highway' in t and t.get('area') != 'yes':
             kind = 'tile'
-        elif t.get('railway') in RAIL:
+        elif t.get('railway') in RAIL or t.get('natural') == 'tree_row':
             kind = 'tile'
         elif t.get('natural') == 'coastline' or w.id in self.lake_roles:
             kind = 'coast'

@@ -28,4 +28,4 @@ export const LINE_WHITE: RGB = [228, 228, 220];
 export const GREEN_COLOR: RGB[] = [[118, 168, 86], [74, 126, 64], [136, 176, 96], [128, 184, 94], [112, 160, 90]];
 export const WATER_COLOR: RGB = [52, 120, 168];
 export const RAIL_COLOR: RGB[] = [[120, 106, 96], [120, 106, 96], [140, 126, 110]];
-export const GROUND_COLOR: RGB = [158, 156, 140];
+export const GROUND_COLOR: RGB = [138, 140, 132];

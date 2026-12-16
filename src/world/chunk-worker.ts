@@ -1,10 +1,11 @@
 // Web Worker: fetches a chunk file and builds all of its geometry off the main thread.
 import earcut from 'earcut';
+import { BuildingBuilder, addBuilding } from './building-geom';
 import { CHUNK_SIZE } from './projection';
 import type { BuiltChunk, ChunkData, GeomArrays } from './chunk-types';
 import { COLLISION_CELL, WATER_RES, cellKey } from './chunk-types';
 import {
-  BUILDING_COLORS, TOWER_COLORS, ROOF_TINT, ROAD_WIDTH, ROAD_COLOR, LINE_WHITE, LINE_YELLOW,
+  ROAD_WIDTH, ROAD_COLOR, LINE_WHITE, LINE_YELLOW,
   GREEN_COLOR, WATER_COLOR, RAIL_COLOR, type RGB,
 } from './palette';
 
@@ -47,11 +48,6 @@ function decode(a: number[], start: number, ox: number, oz: number): number[] {
   return out;
 }
 
-const hash = (x: number, z: number) => {
-  const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
-  return s - Math.floor(s);
-};
-const shade = (c: RGB, f: number): RGB => [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)];
 
 function ringArea(r: number[]) {
   let a = 0;
@@ -63,49 +59,17 @@ function ringArea(r: number[]) {
 // ---------------- buildings ----------------
 function buildBuildings(data: ChunkData, ox: number, oz: number, edges: number[]) {
   const items = data.b.map((b) => {
-    const ring = decode(b, 2, ox, oz);
+    const ring = decode(b, 7, ox, oz);
     const area = Math.abs(ringArea(ring));
-    return { h: b[0] / 10, t: b[1], ring, area, big: b[0] / 10 >= 18 || area > 900 };
+    return { rec: b, ring, big: b[0] / 10 >= 18 || area > 900 };
   });
   // big buildings first, so the cheap distant version is just a shorter draw range
   items.sort((a, b) => Number(b.big) - Number(a.big));
-  const B = new Builder(true);
+  const B = new BuildingBuilder();
   let lodCount = -1;
   for (const it of items) {
     if (!it.big && lodCount < 0) lodCount = B.idx.length;
-    let ring = it.ring;
-    if (ringArea(ring) < 0) {
-      const r: number[] = [];
-      for (let i = ring.length - 2; i >= 0; i -= 2) r.push(ring[i], ring[i + 1]);
-      ring = r;
-    }
-    const n = ring.length / 2;
-    const rnd = hash(ring[0], ring[1]);
-    const pal = it.h >= 30 && (it.t === 1 || it.t === 4) ? TOWER_COLORS : BUILDING_COLORS[it.t] ?? BUILDING_COLORS[4];
-    const base = shade(pal[Math.floor(rnd * pal.length) % pal.length], 0.92 + hash(ring[1], ring[0]) * 0.16);
-    const h = it.h;
-    // walls (each wall its own quad, so it is flat shaded)
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const x0 = ring[i * 2], z0 = ring[i * 2 + 1], x1 = ring[j * 2], z1 = ring[j * 2 + 1];
-      const dx = x1 - x0, dz = z1 - z0;
-      const len = Math.hypot(dx, dz) || 1;
-      // ring is clockwise from above -> outward normal is (-dz, dx)
-      const nx = -dz / len, nz = dx / len;
-      const v = B.vcount;
-      B.vert(x0, 0, z0, base, nx, 0, nz);
-      B.vert(x1, 0, z1, base, nx, 0, nz);
-      B.vert(x1, h, z1, base, nx, 0, nz);
-      B.vert(x0, h, z0, base, nx, 0, nz);
-      B.idx.push(v, v + 2, v + 1, v, v + 3, v + 2);
-      edges.push(x0, z0, x1, z1);
-    }
-    // flat roof
-    const tri = earcut(ring);
-    const roof = shade(base, ROOF_TINT);
-    const v0 = B.vcount;
-    for (let i = 0; i < n; i++) B.vert(ring[i * 2], h, ring[i * 2 + 1], roof, 0, 1, 0);
-    for (let i = 0; i < tri.length; i += 3) B.idx.push(v0 + tri[i], v0 + tri[i + 2], v0 + tri[i + 1]);
+    addBuilding(B, it.rec, it.ring, edges);
   }
   if (lodCount < 0) lodCount = B.idx.length;
   return { geom: B.out(), lodCount };
@@ -306,6 +270,7 @@ self.onmessage = async (ev: MessageEvent<{ key: string; url: string }>) => {
     };
     const transfer: Transferable[] = [
       out.buildings.position.buffer, out.buildings.normal!.buffer, out.buildings.color.buffer, out.buildings.index.buffer,
+      out.buildings.uv!.buffer, out.buildings.style!.buffer,
       out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer,
       grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer),
     ];

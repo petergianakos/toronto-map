@@ -1,4 +1,7 @@
 export interface ChunkData {
+  t?: number[];
+  k?: number[];
+  s?: number[];
   b: number[][];
   r: number[][];
   l: number[][];
@@ -11,6 +14,8 @@ export interface GeomArrays {
   normal?: Float32Array;
   color: Uint8Array;
   index: Uint32Array;
+  uv?: Float32Array; // facade coordinates in metres
+  style?: Uint8Array; // facade style per vertex
 }
 
 export interface BuiltChunk {

@@ -4,7 +4,9 @@
 //
 // Chunk file format (all coordinates are integer decimetres relative to the chunk's
 // north-west corner, and each ring/line is delta-encoded: x0,z0,dx1,dz1,...):
-//   b: buildings  [heightDm, type, ...ring]
+//   b: buildings  [heightDm, type, minHeightDm, roofShape, roofHeightDm, wallColour, roofColour, ...ring]
+//                 (colours are 0xRRGGBB or -1; roof shapes: see ROOF_SHAPES)
+//   t: trees      [x, z, x, z, ...]   k: street lamps   s: traffic signals (same layout, not delta-encoded)
 //   r: roads      [class, ...line]
 //   l: rails      [kind, ...line]
 //   w: water      [[...outer], [...hole], ...]
@@ -52,7 +54,35 @@ function buildingHeight(t: Record<string, string>): number {
   if (h) return h;
   const lv = parseFloat(t['building:levels']);
   if (isFinite(lv) && lv > 0 && lv < 200) return lv * 3.2 + (parseFloat(t['roof:levels']) || 0) * 2;
-  return DEFAULT_HEIGHT[t.building] ?? 8;
+  return DEFAULT_HEIGHT[t.building] ?? DEFAULT_HEIGHT[t['building:part']] ?? 8;
+}
+
+// 0 flat, 1 gabled, 2 hipped, 3 pyramidal, 4 skillion, 5 dome
+const ROOF_SHAPES: Record<string, number> = {
+  flat: 0, gabled: 1, saltbox: 1, gambrel: 1, round: 1, hipped: 2, 'half-hipped': 2, side_hipped: 2, mansard: 2,
+  'hipped-and-gabled': 2, quadruple_saltbox: 2, pyramidal: 3, cone: 3, skillion: 4, dome: 5, onion: 5,
+};
+const NAMED_COLOURS: Record<string, number> = {
+  white: 0xf2f0ea, black: 0x2a2a2a, grey: 0x9a9a98, gray: 0x9a9a98, darkgrey: 0x5a5a5a, darkgray: 0x5a5a5a, lightgrey: 0xc8c8c4,
+  lightgray: 0xc8c8c4, silver: 0xc0c0c0, red: 0xa8453a, darkred: 0x7a2e28, brown: 0x7a5a42, maroon: 0x6e2e2a, beige: 0xd8c8a8,
+  tan: 0xc8a878, cream: 0xeee4c8, yellow: 0xd8c070, orange: 0xc87840, blue: 0x5a7ea8, lightblue: 0x9ab8d0, darkblue: 0x34486a,
+  green: 0x6a8a5a, darkgreen: 0x3a5a3a, teal: 0x4a8a8a, pink: 0xd8a0a0, purple: 0x7a5a8a, gold: 0xc8a850, sandybrown: 0xd4a46a,
+  brick: 0xa0523d, glass: 0x7f9fb4,
+};
+function parseColour(v?: string): number {
+  if (!v) return -1;
+  const s = v.trim().toLowerCase().replace(/[\s_-]/g, '');
+  if (NAMED_COLOURS[s] !== undefined) return NAMED_COLOURS[s];
+  const m = s.match(/^#?([0-9a-f]{6}|[0-9a-f]{3})$/);
+  if (!m) return -1;
+  const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  return parseInt(h, 16);
+}
+function minHeight(t: Record<string, string>): number {
+  const h = parseLength(t.min_height);
+  if (h) return h;
+  const lv = parseFloat(t['building:min_level']);
+  return isFinite(lv) && lv > 0 ? lv * 3.2 : 0;
 }
 
 const ROAD_CLASS: Record<string, number> = {
@@ -216,13 +246,13 @@ const [maxX, minZ] = project(N, E);
 const cx0 = Math.floor(minX / CHUNK_SIZE), cx1 = Math.floor(maxX / CHUNK_SIZE);
 const cz0 = Math.floor(minZ / CHUNK_SIZE), cz1 = Math.floor(maxZ / CHUNK_SIZE);
 
-type Chunk = { b: number[][]; r: number[][]; l: number[][]; w: number[][][]; g: any[] };
+type Chunk = { b: number[][]; r: number[][]; l: number[][]; w: number[][][]; g: any[]; t: number[]; k: number[]; s: number[] };
 const chunks = new Map<string, Chunk>();
 function chunk(cx: number, cz: number): Chunk | null {
   if (cx < cx0 || cx > cx1 || cz < cz0 || cz > cz1) return null;
   const k = chunkKey(cx, cz);
   let c = chunks.get(k);
-  if (!c) chunks.set(k, (c = { b: [], r: [], l: [], w: [], g: [] }));
+  if (!c) chunks.set(k, (c = { b: [], r: [], l: [], w: [], g: [], t: [], k: [], s: [] }));
   return c;
 }
 
@@ -273,33 +303,98 @@ function relationRings(e: any) {
   return { outer: assembleRings(outer), inner: assembleRings(inner) };
 }
 
+// ---------- buildings & building parts ----------
+// OSM 3D convention: when a building has building:part pieces, the pieces describe its
+// real shape (towers on podiums etc.) and the outline itself isn't drawn.
+interface Solid { ring: Ring; cen: P; area: number; t: Record<string, string>; part: boolean }
+const solids: Solid[] = [];
+for (const e of elements) {
+  const t = e.tags ?? {};
+  const isPart = !!t['building:part'] && t['building:part'] !== 'no';
+  if (!isPart && !(t.building && t.building !== 'no')) continue;
+  if (e.type === 'way' && !e.geometry) continue;
+  if (t.location === 'underground' || (t.building === 'construction' && !t.height)) { nSkip++; continue; }
+  const outers = e.type === 'way' ? [openRing(e.geometry.map(proj))] : relationRings(e).outer;
+  for (const ring0 of outers) {
+    if (ring0.length < 3) continue;
+    const ring = simplifyRing(ring0, 0.3);
+    const area = Math.abs(signedArea(ring));
+    if (ring.length < 3 || area < (isPart ? 4 : 12)) { nSkip++; continue; }
+    let sx = 0, sz = 0;
+    for (const p of ring) { sx += p[0]; sz += p[1]; }
+    solids.push({ ring, cen: [sx / ring.length, sz / ring.length], area, t, part: isPart });
+  }
+}
+const pointInRing = (p: P, r: Ring) => {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+    if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < ((r[j][0] - r[i][0]) * (p[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) inside = !inside;
+  return inside;
+};
+const partGrid = new Map<string, Solid[]>();
+for (const s of solids) if (s.part) {
+  const k = `${Math.floor(s.cen[0] / 50)},${Math.floor(s.cen[1] / 50)}`;
+  (partGrid.get(k) ?? partGrid.set(k, []).get(k)!).push(s);
+}
+function hasParts(b: Solid) {
+  const [a, c, d, e] = bbox(b.ring);
+  let covered = 0;
+  for (let gx = Math.floor(a / 50); gx <= Math.floor(d / 50); gx++)
+    for (let gz = Math.floor(c / 50); gz <= Math.floor(e / 50); gz++)
+      for (const p of partGrid.get(`${gx},${gz}`) ?? []) if (pointInRing(p.cen, b.ring)) covered += p.area;
+  return covered > b.area * 0.4;
+}
+const HOUSEY = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow']);
+for (const s of solids) {
+  const t = s.t;
+  if (!s.part && hasParts(s)) continue;
+  if (nearLandmark(s.cen)) { nSkip++; continue; }
+  const h = buildingHeight(t);
+  const minH = Math.min(minHeight(t), h - 1);
+  const btype = t.building && t.building !== 'yes' ? t.building : t['building:part'];
+  const type = BUILDING_TYPES[btype] ?? BUILDING_TYPES[t.building] ?? 4;
+  let roof = ROOF_SHAPES[t['roof:shape']] ?? -1;
+  // Toronto's houses have pitched roofs even when nobody tagged them
+  if (roof < 0) roof = (HOUSEY.has(t.building) || (t.building === 'yes' && s.area < 160 && h <= 10)) && !s.part ? 1 : 0;
+  const roofH = parseLength(t['roof:height']) ?? (parseFloat(t['roof:levels']) ? parseFloat(t['roof:levels']) * 2.5 : 0);
+  const [cx, cz] = [Math.floor(s.cen[0] / CHUNK_SIZE), Math.floor(s.cen[1] / CHUNK_SIZE)];
+  const c = chunk(cx, cz);
+  if (!c) continue;
+  c.b.push([
+    Math.round(h * 10), type, Math.round(Math.max(0, minH) * 10), roof, Math.round(roofH * 10),
+    parseColour(t['building:colour'] ?? t.colour), parseColour(t['roof:colour']),
+    ...encode(s.ring, cx * CHUNK_SIZE, cz * CHUNK_SIZE),
+  ]);
+  nBuild++;
+}
+
+// ---------- point features: trees, street lamps, traffic signals ----------
+function addPoint(p: P, key: 't' | 'k' | 's') {
+  const cx = Math.floor(p[0] / CHUNK_SIZE), cz = Math.floor(p[1] / CHUNK_SIZE);
+  const c = chunk(cx, cz);
+  if (c) c[key].push(Math.round((p[0] - cx * CHUNK_SIZE) * 10), Math.round((p[1] - cz * CHUNK_SIZE) * 10));
+}
+for (const e of elements) {
+  const t = e.tags ?? {};
+  if (e.type === 'node') {
+    const p = project(e.lat, e.lon);
+    if (t.natural === 'tree') addPoint(p, 't');
+    else if (t.highway === 'street_lamp') addPoint(p, 'k');
+    else if (t.highway === 'traffic_signals') addPoint(p, 's');
+  } else if (t.natural === 'tree_row' && e.geometry) {
+    const line: P[] = e.geometry.map(proj);
+    for (let i = 0; i + 1 < line.length; i++) {
+      const len = Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
+      for (let d = 0; d < len; d += 9) addPoint([line[i][0] + ((line[i + 1][0] - line[i][0]) * d) / len, line[i][1] + ((line[i + 1][1] - line[i][1]) * d) / len], 't');
+    }
+  }
+}
+
 for (const e of elements) {
   const t = e.tags ?? {};
   if (e.type === 'way' && !e.geometry) continue;
+  if (e.type === 'node' || t['building:part'] || (t.building && t.building !== 'no') || t.natural === 'tree_row') continue;
   const pts: P[] = e.type === 'way' ? e.geometry.map(proj) : [];
-
-  if (t.building && t.building !== 'no') {
-    if (t.location === 'underground' || t.building === 'construction' && !t.height) { nSkip++; continue; }
-    const outers = e.type === 'way' ? [openRing(pts)] : relationRings(e).outer;
-    const h = buildingHeight(t);
-    const type = BUILDING_TYPES[t.building] ?? 4;
-    for (const ring0 of outers) {
-      if (ring0.length < 3) continue;
-      const ring = simplifyRing(ring0, 0.4);
-      const area = Math.abs(signedArea(ring));
-      if (ring.length < 3 || area < 12) { nSkip++; continue; }
-      let sx = 0, sz = 0;
-      for (const p of ring) { sx += p[0]; sz += p[1]; }
-      const cen: P = [sx / ring.length, sz / ring.length];
-      if (nearLandmark(cen)) { nSkip++; continue; }
-      const [cx, cz] = [Math.floor(cen[0] / CHUNK_SIZE), Math.floor(cen[1] / CHUNK_SIZE)];
-      const c = chunk(cx, cz);
-      if (!c) continue;
-      c.b.push([Math.round(h * 10), type, ...encode(ring, cx * CHUNK_SIZE, cz * CHUNK_SIZE)]);
-      nBuild++;
-    }
-    continue;
-  }
 
   if (t.highway && e.type === 'way') {
     const cls = ROAD_CLASS[t.highway];
@@ -403,7 +498,7 @@ mkdirSync(OUTDIR, { recursive: true });
 const list: number[][] = [];
 let total = 0;
 for (const [k, c] of chunks) {
-  if (!c.b.length && !c.r.length && !c.w.length && !c.g.length && !c.l.length) continue;
+  if (!c.b.length && !c.r.length && !c.w.length && !c.g.length && !c.l.length && !c.t.length) continue;
   const json = JSON.stringify(c);
   writeFileSync(`${OUTDIR}/${k}.json`, json);
   const [cx, cz] = k.split('_').map(Number);

@@ -1,0 +1,176 @@
+// Worker-side: decides where trees, street lamps and traffic lights go in a chunk.
+import { CHUNK_SIZE } from './projection';
+import { ROAD_WIDTH } from './palette';
+
+const RES = 100; // 5 m occupancy cells
+const CELL = CHUNK_SIZE / RES;
+const hash = (x: number, z: number) => {
+  const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+function fillPolys(mask: Uint8Array, polys: number[][], ox: number, oz: number, value: number) {
+  for (let row = 0; row < RES; row++) {
+    const z = oz + (row + 0.5) * CELL;
+    const xs: number[] = [];
+    for (const r of polys) {
+      const n = r.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const zi = r[i * 2 + 1], zj = r[j * 2 + 1];
+        if ((zi > z) !== (zj > z)) xs.push(r[i * 2] + ((z - zi) / (zj - zi)) * (r[j * 2] - r[i * 2]));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const c0 = Math.max(0, Math.ceil((xs[k] - ox) / CELL - 0.5)), c1 = Math.min(RES - 1, Math.floor((xs[k + 1] - ox) / CELL - 0.5));
+      for (let c = c0; c <= c1; c++) mask[row * RES + c] = value;
+    }
+  }
+}
+
+function pointInPolys(x: number, z: number, polys: number[][]) {
+  let inside = false;
+  for (const r of polys) {
+    const n = r.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = r[i * 2], zi = r[i * 2 + 1], xj = r[j * 2], zj = r[j * 2 + 1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export interface PropInput {
+  ox: number; oz: number;
+  buildings: number[][]; // footprint rings (world coords)
+  roads: { c: number; p: number[] }[];
+  greens: { kind: number; rings: number[][] }[];
+  water: Uint8Array; // WATER_RES 100x100 mask
+  trees: number[]; lamps: number[]; signals: number[]; // OSM points, dm relative to chunk
+}
+
+export function placeProps(inp: PropInput, maxTrees: number) {
+  const { ox, oz } = inp;
+  const occ = new Uint8Array(RES * RES); // 1 = building, 2 = road
+  fillPolys(occ, inp.buildings, ox, oz, 1);
+  for (const r of inp.roads) {
+    if (r.c === 8) continue;
+    const rad = ROAD_WIDTH[r.c] / 2 + 1;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const len = Math.hypot(r.p[i + 2] - r.p[i], r.p[i + 3] - r.p[i + 1]);
+      const steps = Math.ceil(len / 2);
+      for (let s = 0; s <= steps; s++) {
+        const x = r.p[i] + ((r.p[i + 2] - r.p[i]) * s) / steps, z = r.p[i + 1] + ((r.p[i + 3] - r.p[i + 1]) * s) / steps;
+        const rc = Math.ceil(rad / CELL);
+        const cx = Math.floor((x - ox) / CELL), cz = Math.floor((z - oz) / CELL);
+        for (let dz = -rc; dz <= rc; dz++) for (let dx = -rc; dx <= rc; dx++) {
+          const gx = cx + dx, gz = cz + dz;
+          if (gx < 0 || gz < 0 || gx >= RES || gz >= RES) continue;
+          const px = ox + (gx + 0.5) * CELL - x, pz = oz + (gz + 0.5) * CELL - z;
+          if (px * px + pz * pz <= rad * rad && occ[gz * RES + gx] === 0) occ[gz * RES + gx] = 2;
+        }
+      }
+    }
+  }
+  const cellAt = (x: number, z: number) => {
+    const gx = Math.floor((x - ox) / CELL), gz = Math.floor((z - oz) / CELL);
+    if (gx < 0 || gz < 0 || gx >= RES || gz >= RES) return 255;
+    return inp.water[gz * RES + gx] ? 3 : occ[gz * RES + gx];
+  };
+
+  // ---- trees: [x, z, scale, variant] ----
+  const trees: number[] = [];
+  const addTree = (x: number, z: number, big = 1) => {
+    if (trees.length / 4 >= maxTrees) return;
+    trees.push(x, z, (0.75 + hash(x, z) * 0.6) * big, Math.floor(hash(z, x) * 3));
+  };
+  for (let i = 0; i + 1 < inp.trees.length; i += 2) {
+    const x = ox + inp.trees[i] / 10, z = oz + inp.trees[i + 1] / 10;
+    if (cellAt(x, z) !== 1) addTree(x, z);
+  }
+  for (const g of inp.greens) {
+    const spacing = g.kind === 1 ? 7 : g.kind === 3 ? 26 : g.kind === 0 ? 15 : g.kind === 2 ? 30 : 0;
+    if (!spacing) continue;
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (let i = 0; i < g.rings[0].length; i += 2) {
+      a = Math.min(a, g.rings[0][i]); c = Math.max(c, g.rings[0][i]);
+      b = Math.min(b, g.rings[0][i + 1]); d = Math.max(d, g.rings[0][i + 1]);
+    }
+    for (let z = Math.ceil(b / spacing) * spacing; z < d; z += spacing)
+      for (let x = Math.ceil(a / spacing) * spacing; x < c; x += spacing) {
+        const jx = x + (hash(x, z) - 0.5) * spacing * 0.9, jz = z + (hash(z, x) - 0.5) * spacing * 0.9;
+        if (g.kind === 0 && hash(jx, jz) < 0.35) continue; // parks have open lawns
+        if (cellAt(jx, jz) === 0 && pointInPolys(jx, jz, g.rings)) addTree(jx, jz, g.kind === 1 ? 1.15 : 1);
+      }
+  }
+  // street trees on residential streets (Toronto's leafy side streets)
+  for (const r of inp.roads) {
+    if (r.c !== 5) continue;
+    const off = ROAD_WIDTH[5] / 2 + 3.2;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const dx = r.p[i + 2] - r.p[i], dz = r.p[i + 3] - r.p[i + 1];
+      const len = Math.hypot(dx, dz);
+      if (len < 1) continue;
+      const nx = -dz / len, nz = dx / len;
+      for (let s = 5; s < len; s += 11) for (const side of [-1, 1]) {
+        const x = r.p[i] + (dx * s) / len + nx * off * side, z = r.p[i + 1] + (dz * s) / len + nz * off * side;
+        if (hash(x, z) < 0.3) continue;
+        if (cellAt(x, z) === 0) addTree(x, z, 1.1);
+      }
+    }
+  }
+
+  // ---- street lamps & traffic lights: [x, z, angle] (angle: direction the arm points) ----
+  const nearestRoad = (x: number, z: number) => {
+    let best = Infinity, ang = 0, w = 8, px = x, pz = z;
+    for (const r of inp.roads) {
+      if (r.c >= 6 && r.c !== 7) continue;
+      for (let i = 0; i + 3 < r.p.length; i += 2) {
+        const ax = r.p[i], az = r.p[i + 1], dx = r.p[i + 2] - ax, dz = r.p[i + 3] - az;
+        const l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        const qx = ax + dx * t, qz = az + dz * t, d = (qx - x) ** 2 + (qz - z) ** 2;
+        if (d < best) { best = d; ang = Math.atan2(dx, dz); w = ROAD_WIDTH[r.c]; px = qx; pz = qz; }
+      }
+    }
+    return { d: Math.sqrt(best), ang, w, px, pz };
+  };
+  const lamps: number[] = [];
+  for (let i = 0; i + 1 < inp.lamps.length; i += 2) {
+    const x = ox + inp.lamps[i] / 10, z = oz + inp.lamps[i + 1] / 10;
+    const n = nearestRoad(x, z);
+    lamps.push(x, z, Math.atan2(n.px - x, n.pz - z));
+  }
+  if (inp.lamps.length < 8) {
+    for (const r of inp.roads) {
+      if (r.c > 5 || r.c === 0) continue;
+      const off = ROAD_WIDTH[r.c] / 2 + 0.9;
+      let side = 1;
+      for (let i = 0; i + 3 < r.p.length; i += 2) {
+        const dx = r.p[i + 2] - r.p[i], dz = r.p[i + 3] - r.p[i + 1];
+        const len = Math.hypot(dx, dz);
+        if (len < 1) continue;
+        const nx = -dz / len, nz = dx / len;
+        for (let s = 10; s < len; s += r.c <= 2 ? 30 : 38) {
+          side = -side;
+          const x = r.p[i] + (dx * s) / len + nx * off * side, z = r.p[i + 1] + (dz * s) / len + nz * off * side;
+          if (cellAt(x, z) === 1 || cellAt(x, z) === 3) continue;
+          lamps.push(x, z, Math.atan2(-nx * side, -nz * side));
+        }
+      }
+    }
+  }
+  const signals: number[] = [];
+  for (let i = 0; i + 1 < inp.signals.length; i += 2) {
+    const x = ox + inp.signals[i] / 10, z = oz + inp.signals[i + 1] / 10;
+    const n = nearestRoad(x, z);
+    if (n.d > 30) continue;
+    // a pole on the corner, arm reaching over the road
+    const fx = Math.sin(n.ang), fz = Math.cos(n.ang);
+    for (const s of [-1, 1]) {
+      const sx = n.px + (-fz * (n.w / 2 + 1.5) - fx * 6) * s, sz = n.pz + (fx * (n.w / 2 + 1.5) - fz * 6) * s;
+      signals.push(sx, sz, Math.atan2(fz * s, -fx * s));
+    }
+  }
+  return { trees: new Float32Array(trees), lamps: new Float32Array(lamps), signals: new Float32Array(signals) };
+}

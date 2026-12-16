@@ -19,6 +19,8 @@ function paint(g: THREE.BufferGeometry, hex: string): Part {
   for (let i = 0; i < n; i++) { arr[i * 3] = c.r * 255; arr[i * 3 + 1] = c.g * 255; arr[i * 3 + 2] = c.b * 255; }
   geo.setAttribute('color', new THREE.BufferAttribute(arr, 3, true));
   geo.deleteAttribute('uv');
+  geo.setAttribute('fuv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  geo.setAttribute('style', new THREE.BufferAttribute(new Uint8Array(n).fill(253), 1));
   return geo;
 }
 
