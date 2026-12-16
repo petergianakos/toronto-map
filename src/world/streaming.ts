@@ -48,6 +48,7 @@ export class ChunkStreamer {
   private workers: Worker[] = [];
   private busy: boolean[] = [];
   private lastCenter = '';
+  private failures = new Map<string, number>();
   radius = 2; // 2 => 5x5, 1 => 3x3
   lodFrom = 2; // ring distance where the cheap version starts
   bytesLoaded = 0;
@@ -112,8 +113,13 @@ export class ChunkStreamer {
     this.busy[worker] = false;
     this.pending.delete(data.key);
     if (!data.ok) {
-      console.warn('chunk failed', data.key, data.error);
+      // flaky mobile connection? try again a few times, backing off
+      const n = (this.failures.get(data.key) ?? 0) + 1;
+      this.failures.set(data.key, n);
+      console.warn('chunk failed', data.key, data.error, `(attempt ${n})`);
+      if (n < 4) setTimeout(() => { if (!this.loaded.has(data.key)) { this.queue.push(data.key); this.pump(); } }, 1000 * n * n);
     } else {
+      this.failures.delete(data.key);
       this.add(data);
     }
     this.pump();
