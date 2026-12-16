@@ -17,6 +17,7 @@ import { createTouchControls, isTouchDevice } from './ui/touch';
 import { Settings, type Mode } from './ui/settings';
 import { loadTextures } from './world/materials';
 import { Props } from './world/props';
+import { Traffic } from './world/traffic';
 import { Photoreal, getStoredToken, tileTint } from './world/photoreal';
 import { LEVELS } from './fx/quality';
 
@@ -58,6 +59,7 @@ async function boot() {
 
   const streamer = new ChunkStreamer(scene, index, BASE);
   const props = new Props(scene, streamer);
+  const traffic = new Traffic(scene, streamer);
   const car = new Car(scene);
   const chase = new ChaseCamera(camera, renderer.domElement);
   const post = new Post(renderer, scene, camera);
@@ -123,6 +125,7 @@ async function boot() {
     else if (sky.speed < 1) sky.speed = 1;
     streamer.setVisible(!real);
     props.visible = !real;
+    traffic.visible = !real;
     ground.mesh.visible = !real;
     landmarks.visible = !real;
     car.ground = real && photo ? (x, z, f) => photo!.groundAt(x, z, f) : undefined;
@@ -245,7 +248,23 @@ async function boot() {
     }
     sky.update(dt, camera, focus);
     sky.updateEnv(renderer);
-    if (mode !== 'real') props.update(fx, fz, sky.night, performance.now() / 1000);
+    if (mode !== 'real') {
+      props.update(fx, fz, sky.night, performance.now() / 1000);
+      traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level);
+      // bumping into traffic
+      const hit = traffic.collide(car.pos.x, car.pos.y, 1.9);
+      if (hit) {
+        car.pos.x += hit.nx * hit.depth;
+        car.pos.y += hit.nz * hit.depth;
+        const into = car.vel.x * hit.nx + car.vel.y * hit.nz;
+        if (into < 0) {
+          car.vel.x -= hit.nx * into * 1.3;
+          car.vel.y -= hit.nz * into * 1.3;
+          car.vel.multiplyScalar(0.7);
+          chase.shake = Math.min(0.8, -into * 0.05);
+        }
+      }
+    }
     buildingUniforms.uSky.value.copy(sky.fog.color);
     post.render(sky.night);
     hud.update(car.speed, sky.clock, fps);
@@ -257,7 +276,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, camera, renderer, scene, quality, teleport, project, setMode, get photo() { return photo; } };
+  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, setMode, get photo() { return photo; } };
 }
 
 boot();

@@ -29,6 +29,7 @@ interface LoadedChunk {
   fFull: number;
   roads: { c: number; p: Float32Array }[];
   props: BuiltChunk["props"];
+  trams: Float32Array[];
 }
 
 function toGeometry(g: GeomArrays): THREE.BufferGeometry {
@@ -159,7 +160,7 @@ export class ChunkStreamer {
     const c: LoadedChunk = {
       key: d.key, cx, cz, group, buildings, flat,
       bLod: d.buildingsLodCount, fLod: d.flatLodCount, bFull: d.buildings.index.length, fFull: d.flat.index.length,
-      roads: d.roads, props: d.props,
+      roads: d.roads, props: d.props, trams: d.trams,
     };
     this.loaded.set(d.key, c);
     this.version++;

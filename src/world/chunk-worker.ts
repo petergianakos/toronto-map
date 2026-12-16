@@ -160,7 +160,7 @@ function buildFlat(data: ChunkData, ox: number, oz: number) {
   }
   const roads = data.r.map((r) => ({ c: r[0], p: decode(r, 1, ox, oz) }));
   B.cur = SURF.RAIL;
-  for (const l of data.l) ribbon(B, decode(l, 1, ox, oz), l[0] === 2 ? 1.6 : 4, 0, RAIL_COLOR[l[0]]);
+  for (const l of data.l) if (l[0] !== 2) ribbon(B, decode(l, 1, ox, oz), 4, 0, RAIL_COLOR[l[0]]);
   const order = [8, 6, 5, 7, 4, 3, 2, 1, 0];
   roads.sort((a, b) => order.indexOf(a.c) - order.indexOf(b.c));
   // sidewalks along city streets (wide downtown, narrower on side streets), then the asphalt on top
@@ -172,7 +172,13 @@ function buildFlat(data: ChunkData, ox: number, oz: number) {
     B.cur = r.c === 8 ? SURF.SIDEWALK : SURF.ASPHALT;
     ribbon(B, r.p, ROAD_WIDTH[r.c], 0, ROAD_COLOR[r.c]);
   }
+  // streetcar tracks are set into the road: two steel rails per track
   B.cur = SURF.PAINT;
+  for (const l of data.l) if (l[0] === 2) {
+    const p = decode(l, 1, ox, oz);
+    ribbon(B, p, 0.1, 0, [128, 126, 124], 0.72);
+    ribbon(B, p, 0.1, 0, [128, 126, 124], -0.72);
+  }
   const lodCount = B.idx.length;
   for (const r of roads) {
     const w = ROAD_WIDTH[r.c];
@@ -284,19 +290,20 @@ self.onmessage = async (ev: MessageEvent<{ key: string; url: string }>) => {
       trees: data.t ?? [], lamps: data.k ?? [], signals: data.s ?? [],
     }, 4000);
     const roads = f.roads.filter((r) => r.c !== 8).map((r) => ({ c: r.c, p: new Float32Array(r.p) }));
+    const trams = data.l.filter((l) => l[0] === 2).map((l) => new Float32Array(decode(l, 1, ox, oz)));
     const out: BuiltChunk = {
       key, ok: true, bytes: text.length,
       buildings: b.geom, buildingsLodCount: b.lodCount,
       flat: f.geom, flatLodCount: f.lodCount,
       cellKeys: grid.keys, cellStarts: grid.starts, cellEdges: grid.edges,
-      water, roads, props,
+      water, roads, props, trams,
     };
     const transfer: Transferable[] = [
       out.buildings.position.buffer, out.buildings.normal!.buffer, out.buildings.color.buffer, out.buildings.index.buffer,
       out.buildings.uv!.buffer, out.buildings.style!.buffer,
       out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer, out.flat.style!.buffer,
       props.trees.buffer, props.lamps.buffer, props.signals.buffer,
-      grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer),
+      grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer), ...trams.map((t) => t.buffer),
     ];
     (self as unknown as Worker).postMessage(out, transfer);
   } catch (err) {

@@ -34,6 +34,7 @@ export interface BuiltChunk {
   roads: { c: number; p: Float32Array }[]; // for the minimap, world coords
   // street furniture, world coords: trees [x, z, scale, variant], lamps and signals [x, z, angle]
   props: { trees: Float32Array; lamps: Float32Array; signals: Float32Array };
+  trams: Float32Array[]; // streetcar track centrelines, world coords
 }
 
 export const COLLISION_CELL = 20;

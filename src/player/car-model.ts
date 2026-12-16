@@ -1,6 +1,7 @@
 // The player's car: a rounded four-door hatch built from side profiles, glossy clear-coated paint,
 // tinted glass, real wheels in proper arches (front ones steer, all of them spin), lights that glow.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const L = 4.4; // length (−z is the front)
 
@@ -131,4 +132,89 @@ export function buildCarModel(color = 0x8c0d0d): CarModel {
   root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; } });
   void L;
   return { root, body, wheels, steer, tail, head };
+}
+
+/**
+ * One merged geometry for traffic cars (drawn instanced). Body vertices are white so each instance's
+ * colour paints them; glass, tyres and trim keep their own dark colours. kind: 0 sedan, 1 SUV, 2 van.
+ */
+export function trafficCarGeometry(kind: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, c: THREE.Color) => {
+    const geo = g.index ? g.toNonIndexed() : g;
+    geo.deleteAttribute('uv');
+    const a = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i);
+    geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    parts.push(geo);
+  };
+  const white = new THREE.Color(1, 1, 1), glass = new THREE.Color(0.012, 0.016, 0.02), dark = new THREE.Color(0.02, 0.02, 0.022);
+  const sy = kind === 0 ? 1 : kind === 1 ? 1.18 : 1.35;
+  const shell = extrudeSide(bodyProfile(), kind === 0 ? 1.8 : 1.9, 0.1);
+  shell.scale(1, sy, 1);
+  add(shell, white);
+  const cab = extrudeSide(cabinProfile(), kind === 0 ? 1.56 : 1.7, 0.08);
+  if (kind > 0) {
+    // boxier greenhouse for SUVs and vans: stretch it back and up
+    cab.translate(0, -0.95, 0);
+    cab.scale(1, kind === 1 ? 1.25 : 1.55, kind === 2 ? 1.2 : 1.05);
+    cab.translate(0, 0.95 * sy, kind === 2 ? -0.25 : 0);
+  }
+  add(cab, glass);
+  const roof = new THREE.BoxGeometry(kind === 0 ? 1.42 : 1.56, 0.05, kind === 0 ? 1.1 : 1.6);
+  roof.translate(0, kind === 0 ? 1.43 : kind === 1 ? 1.68 : 1.92, kind === 0 ? 0.42 : 0.35);
+  add(roof, white);
+  const under = new THREE.BoxGeometry(1.66, 0.38, 4.0);
+  under.translate(0, 0.48, 0);
+  add(under, dark);
+  for (const [x, z] of [[-0.8, -1.35], [0.8, -1.35], [-0.8, 1.38], [0.8, 1.38]]) {
+    const w = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12);
+    w.rotateZ(Math.PI / 2);
+    w.translate(x, 0.34, z);
+    add(w, dark);
+  }
+  for (const sx of [-1, 1]) {
+    const h = new THREE.BoxGeometry(0.4, 0.1, 0.06);
+    h.translate(sx * 0.6, 0.74 * sy, -2.3);
+    add(h, new THREE.Color(1.2, 1.15, 1.0));
+    const t = new THREE.BoxGeometry(0.42, 0.1, 0.05);
+    t.translate(sx * 0.58, 0.84 * sy, 2.33);
+    add(t, new THREE.Color(0.7, 0.03, 0.02));
+  }
+  const g = mergeGeometries(parts)!;
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** A TTC-style low-floor streetcar section (one of three), 10 m long, red with a black window band. */
+export function streetcarSectionGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, c: THREE.Color) => {
+    const geo = g.toNonIndexed();
+    geo.deleteAttribute('uv');
+    const a = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i);
+    geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    parts.push(geo);
+  };
+  const red = new THREE.Color(0.55, 0.02, 0.02), black = new THREE.Color(0.015, 0.017, 0.02), grey = new THREE.Color(0.2, 0.2, 0.21), white = new THREE.Color(0.8, 0.8, 0.78);
+  const lower = new THREE.BoxGeometry(2.54, 1.1, 9.8);
+  lower.translate(0, 0.85, 0);
+  add(lower, red);
+  const band = new THREE.BoxGeometry(2.56, 1.25, 9.6);
+  band.translate(0, 2.0, 0);
+  add(band, black);
+  const upper = new THREE.BoxGeometry(2.54, 0.45, 9.8);
+  upper.translate(0, 2.85, 0);
+  add(upper, red);
+  const stripe = new THREE.BoxGeometry(2.58, 0.08, 9.7);
+  stripe.translate(0, 1.42, 0);
+  add(stripe, white);
+  const roofBox = new THREE.BoxGeometry(1.6, 0.35, 4);
+  roofBox.translate(0, 3.25, 0);
+  add(roofBox, grey);
+  const skirt = new THREE.BoxGeometry(2.4, 0.3, 9.4);
+  skirt.translate(0, 0.2, 0);
+  add(skirt, black);
+  return mergeGeometries(parts)!;
 }
