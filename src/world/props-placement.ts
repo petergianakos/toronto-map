@@ -81,12 +81,14 @@ export function placeProps(inp: PropInput, maxTrees: number) {
   // exact test against every road's drawn width (the grid above is only 5 m coarse): nothing may stand
   // on the asphalt, including where a side street meets a main road
   const segs: number[] = [];
-  for (const r of inp.roads) {
-    if (r.c === 8) continue;
-    for (let i = 0; i + 3 < r.p.length; i += 2) segs.push(r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], ROAD_WIDTH[r.c] / 2);
-  }
-  const onRoad = (x: number, z: number, margin: number) => {
+  const segRoad: number[] = [];
+  inp.roads.forEach((r, ri) => {
+    if (r.c === 8) return;
+    for (let i = 0; i + 3 < r.p.length; i += 2) { segs.push(r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], ROAD_WIDTH[r.c] / 2); segRoad.push(ri); }
+  });
+  const onRoad = (x: number, z: number, margin: number, except = -1) => {
     for (let i = 0; i < segs.length; i += 5) {
+      if (segRoad[i / 5] === except) continue;
       const ax = segs[i], az = segs[i + 1], dx = segs[i + 2] - ax, dz = segs[i + 3] - az, hw = segs[i + 4] + margin;
       if (x < Math.min(ax, ax + dx) - hw || x > Math.max(ax, ax + dx) + hw || z < Math.min(az, az + dz) - hw || z > Math.max(az, az + dz) + hw) continue;
       const l2 = dx * dx + dz * dz || 1;
@@ -248,6 +250,31 @@ export function placeProps(inp: PropInput, maxTrees: number) {
     }
   }
 
+  // ---- parked cars along side streets, against the kerb: [x, z, yaw, kind/colour seed] ----
+  const parked: number[] = [];
+  inp.roads.forEach((r, ri) => {
+    if (r.c !== 4 && r.c !== 5) return;
+    const off = ROAD_WIDTH[r.c] / 2 - 1.05;
+    const sides = r.c === 5 ? [hash(r.p[0], r.p[1]) < 0.5 ? -1 : 1] : [-1, 1];
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const dx = r.p[i + 2] - r.p[i], dz = r.p[i + 3] - r.p[i + 1];
+      const len = Math.hypot(dx, dz);
+      if (len < 20) continue;
+      const nx = -dz / len, nz = dx / len;
+      for (let s = 9; s < len - 9; s += 6.3) for (const side of sides) {
+        const x = r.p[i] + (dx * s) / len + nx * off * side, z = r.p[i + 1] + (dz * s) / len + nz * off * side;
+        const h = hash(x * 0.7, z * 1.3);
+        if (h < (r.c === 5 ? 0.35 : 0.55)) continue;
+        // not in or near another street (junctions, driveways onto main roads)
+        if (onRoad(x, z, 4, ri)) continue;
+        const cl = cellAt(x, z);
+        if (cl === 1 || cl === 3 || cl === 255) continue;
+        const fx = (dx / len) * side, fz = (dz / len) * side;
+        parked.push(x, z, Math.atan2(-fx, -fz), Math.floor(hash(z, x * 3.1) * 1000));
+      }
+    }
+  });
+
   const signals: number[] = [];
   for (let i = 0; i + 1 < inp.signals.length; i += 2) {
     const x = ox + inp.signals[i] / 10, z = oz + inp.signals[i + 1] / 10;
@@ -265,5 +292,5 @@ export function placeProps(inp: PropInput, maxTrees: number) {
       }
     }
   }
-  return { trees: new Float32Array(trees), lamps: new Float32Array(lamps), signals: new Float32Array(signals), furniture: new Float32Array(furniture) };
+  return { trees: new Float32Array(trees), lamps: new Float32Array(lamps), signals: new Float32Array(signals), furniture: new Float32Array(furniture), parked: new Float32Array(parked) };
 }

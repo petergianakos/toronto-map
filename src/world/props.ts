@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ChunkStreamer } from './streaming';
+import { trafficCarGeometry } from '../player/car-model';
+import { PAINT } from './traffic';
 
 const tmp = new THREE.Object3D();
 const col = new THREE.Color();
@@ -250,6 +252,7 @@ export class Props {
   private signals: THREE.InstancedMesh;
   private lights: THREE.InstancedMesh;
   private furniture: THREE.InstancedMesh[];
+  private parked: THREE.InstancedMesh[];
   private shelterGlass: THREE.InstancedMesh;
   private shelterAds: THREE.InstancedMesh;
   private adMat = new THREE.MeshBasicMaterial({ color: 0xd8e8ff, toneMapped: false });
@@ -272,6 +275,12 @@ export class Props {
     });
     const metal = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.furniture = [0, 1, 2, 3].map((k) => new THREE.InstancedMesh(furnitureGeometry(k), metal, 3000));
+    const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3, envMapIntensity: 0.8 });
+    this.parked = [0, 1, 2].map((k) => {
+      const m = new THREE.InstancedMesh(trafficCarGeometry(k), carMat, 2500);
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 3), 3);
+      return m;
+    });
     this.shelterGlass = new THREE.InstancedMesh(shelterGlassGeometry(), new THREE.MeshStandardMaterial({ color: 0x9fb4c0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }), 600);
     this.adMat.map = shelterAdTexture();
     this.shelterAds = new THREE.InstancedMesh(shelterAdGeometry(), this.adMat, 600);
@@ -317,8 +326,8 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
     pg.translate(0, 0.06, 3.2);
     this.pools = new THREE.InstancedMesh(pg, this.poolMat, 6000);
     this.pools.renderOrder = 1.5;
-    for (const m of [...this.trees, this.lamps, this.signals, ...this.furniture]) { m.castShadow = true; m.receiveShadow = true; }
-    for (const m of [...this.trees, this.lamps, this.glows, this.signals, this.lights, this.pools, ...this.furniture, this.shelterGlass, this.shelterAds]) {
+    for (const m of [...this.trees, this.lamps, this.signals, ...this.furniture, ...this.parked]) { m.castShadow = true; m.receiveShadow = true; }
+    for (const m of [...this.trees, this.lamps, this.glows, this.signals, this.lights, this.pools, ...this.furniture, this.shelterGlass, this.shelterAds, ...this.parked]) {
       m.count = 0;
       m.frustumCulled = false; // spread over the whole area; bounds are rebuilt rarely
       this.group.add(m);
@@ -347,10 +356,27 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
     const counts = [0, 0, 0];
     let nl = 0, ns = 0, nsh = 0;
     const nf = [0, 0, 0, 0];
+    const np = [0, 0, 0];
     const per = lim.trees / 3;
     this.solid.clear();
     for (const c of this.streamer.loaded.values()) {
-      const { trees, lamps, signals, furniture } = c.props;
+      const { trees, lamps, signals, furniture, parked } = c.props;
+      for (let i = 0; i < parked.length; i += 4) {
+        const px = parked[i], pz = parked[i + 1], seed = parked[i + 3];
+        if ((px - x) ** 2 + (pz - z) ** 2 > r2 * 0.6) continue;
+        const k = seed % 10 < 6 ? 0 : seed % 10 < 9 ? 1 : 2;
+        if (np[k] >= 2500) continue;
+        const yaw = parked[i + 2];
+        tmp.position.set(px, 0, pz);
+        tmp.rotation.set(0, yaw, 0);
+        tmp.scale.set(1, 1, 1);
+        tmp.updateMatrix();
+        this.parked[k].setMatrixAt(np[k], tmp.matrix);
+        this.parked[k].setColorAt(np[k]++, PAINT[Math.floor(seed / 10) % PAINT.length]);
+        const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+        this.addSolid(px + fx * 1.25, pz + fz * 1.25, 0.95);
+        this.addSolid(px - fx * 1.25, pz - fz * 1.25, 0.95);
+      }
       for (let i = 0; i < furniture.length; i += 4) {
         const fx = furniture[i], fz = furniture[i + 1], k = furniture[i + 3] | 0;
         if ((fx - x) ** 2 + (fz - z) ** 2 > r2 * 0.5 || nf[k] >= 3000) continue;
@@ -413,9 +439,10 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     });
     for (const [m, n] of [[this.lamps, nl], [this.glows, nl], [this.pools, nl], [this.signals, ns], [this.lights, ns],
-      [this.furniture[0], nf[0]], [this.furniture[1], nf[1]], [this.furniture[2], nf[2]], [this.furniture[3], nf[3]], [this.shelterGlass, nsh], [this.shelterAds, nsh]] as const) {
+      [this.furniture[0], nf[0]], [this.furniture[1], nf[1]], [this.furniture[2], nf[2]], [this.furniture[3], nf[3]], [this.shelterGlass, nsh], [this.shelterAds, nsh], [this.parked[0], np[0]], [this.parked[1], np[1]], [this.parked[2], np[2]]] as const) {
       m.count = n;
       m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }
 

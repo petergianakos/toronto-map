@@ -13,7 +13,7 @@ interface Agent {
 }
 
 const CAR_SPEED = [27, 22, 16, 14, 13, 11, 6, 14]; // m/s by road class
-const PAINT = [0x1d1f24, 0xe8e8e6, 0x8e9196, 0x5a5e63, 0x14284f, 0x6b0f12, 0x2f4a2c, 0xc9b28a, 0x9a9da1, 0x0e0e10, 0xd7d9db, 0x3c4b63].map((c) => new THREE.Color(c));
+export const PAINT = [0x1d1f24, 0xe8e8e6, 0x8e9196, 0x5a5e63, 0x14284f, 0x6b0f12, 0x2f4a2c, 0xc9b28a, 0x9a9da1, 0x0e0e10, 0xd7d9db, 0x3c4b63].map((c) => new THREE.Color(c));
 const tmp = new THREE.Object3D();
 
 function makePath(p: Float32Array, c: number): Path {
@@ -142,7 +142,7 @@ export class Traffic {
   private laneOffset(a: Agent, tram: boolean) {
     if (tram) return 0; // each track is mapped on its own
     const w = ROAD_WIDTH[a.path.c];
-    return a.path.c <= 1 ? w / 4 + 0.6 : Math.max(1.6, w / 4);
+    return a.path.c <= 1 ? w / 4 + 0.6 : a.path.c === 5 ? 1.45 : a.path.c === 4 ? 2.1 : Math.max(1.6, w / 4);
   }
 
   private step(a: Agent, dt: number, tram: boolean, others: Agent[], player: { x: number; z: number; vx: number; vz: number }) {

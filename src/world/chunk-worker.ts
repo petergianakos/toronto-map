@@ -192,19 +192,67 @@ function buildFlat(data: ChunkData, ox: number, oz: number) {
     ribbon(B, p, 0.1, 0, [128, 126, 124], -0.72);
   }
   const lodCount = B.idx.length;
+  // junctions: points where three or more road ends meet (a road passing through counts twice).
+  // Lane lines stop short of them, like real paint does.
+  const nodeKey = (x: number, z: number) => Math.round(x * 2) * 1000003 + Math.round(z * 2);
+  const nodes = new Map<number, { x: number; z: number; n: number; r: number }>();
+  for (const r of roads) {
+    if (r.c === 8) continue;
+    const m = r.p.length / 2;
+    for (let i = 0; i < m; i++) {
+      const x = r.p[i * 2], z = r.p[i * 2 + 1], k = nodeKey(x, z);
+      const e = nodes.get(k) ?? { x, z, n: 0, r: 0 };
+      e.n += i === 0 || i === m - 1 ? 1 : 2;
+      e.r = Math.max(e.r, ROAD_WIDTH[r.c] / 2 + 1.5);
+      nodes.set(k, e);
+    }
+  }
+  const junctions = [...nodes.values()].filter((e) => e.n >= 3);
+  const clip = (pts: number[]) => {
+    const near = junctions.filter((j) => {
+      for (let i = 0; i < pts.length; i += 2) if ((pts[i] - j.x) ** 2 + (pts[i + 1] - j.z) ** 2 < (j.r + 60) ** 2) return true;
+      return false;
+    });
+    if (!near.length) return [pts];
+    const runs: number[][] = [];
+    let cur: number[] = [];
+    const inside = (x: number, z: number) => near.some((j) => (x - j.x) ** 2 + (z - j.z) ** 2 < j.r * j.r);
+    let lx = 0, lz = 0, lastOut = false;
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const x0 = pts[i], z0 = pts[i + 1], x1 = pts[i + 2], z1 = pts[i + 3];
+      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0)));
+      for (let s = i === 0 ? 0 : 1; s <= steps; s++) {
+        const x = x0 + ((x1 - x0) * s) / steps, z = z0 + ((z1 - z0) * s) / steps;
+        if (inside(x, z)) {
+          // entering a junction: finish the run at the last point outside it
+          if (lastOut && (cur.length < 2 || cur[cur.length - 2] !== lx || cur[cur.length - 1] !== lz)) cur.push(lx, lz);
+          if (cur.length >= 4) runs.push(cur);
+          cur = [];
+          lastOut = false;
+        } else {
+          if (!cur.length || s === steps) cur.push(x, z); // run start, and every bend
+          lx = x; lz = z; lastOut = true;
+        }
+      }
+    }
+    if (cur.length >= 4) runs.push(cur);
+    return runs;
+  };
   for (const r of roads) {
     const w = ROAD_WIDTH[r.c];
-    if (r.c <= 1) {
-      dashes(B, r.p, 0.25, 0, LINE_WHITE, 3, 9, w / 4);
-      dashes(B, r.p, 0.25, 0, LINE_WHITE, 3, 9, -w / 4);
-    } else if (r.c <= 4) {
-      ribbon(B, r.p, 0.18, 0, LINE_YELLOW, 0.2);
-      ribbon(B, r.p, 0.18, 0, LINE_YELLOW, -0.2);
-      if (r.c <= 3) {
-        dashes(B, r.p, 0.18, 0, LINE_WHITE, 3, 7, w / 4);
-        dashes(B, r.p, 0.18, 0, LINE_WHITE, 3, 7, -w / 4);
-      }
-    } else if (r.c === 5) dashes(B, r.p, 0.15, 0, LINE_YELLOW, 2.5, 6);
+    for (const p of r.c <= 5 ? clip(r.p) : []) {
+      if (r.c <= 1) {
+        dashes(B, p, 0.25, 0, LINE_WHITE, 3, 9, w / 4);
+        dashes(B, p, 0.25, 0, LINE_WHITE, 3, 9, -w / 4);
+      } else if (r.c <= 4) {
+        ribbon(B, p, 0.18, 0, LINE_YELLOW, 0.2);
+        ribbon(B, p, 0.18, 0, LINE_YELLOW, -0.2);
+        if (r.c <= 3) {
+          dashes(B, p, 0.18, 0, LINE_WHITE, 3, 7, w / 4);
+          dashes(B, p, 0.18, 0, LINE_WHITE, 3, 7, -w / 4);
+        }
+      } else if (r.c === 5) dashes(B, p, 0.15, 0, LINE_YELLOW, 2.5, 6);
+    }
   }
   // crosswalks (ladder stripes) and stop lines on every approach to a signalled crossing
   const sig = data.s ?? [];
@@ -367,7 +415,7 @@ self.onmessage = async (ev: MessageEvent<{ key: string; url: string }>) => {
       out.buildings.position.buffer, out.buildings.normal!.buffer, out.buildings.color.buffer, out.buildings.index.buffer,
       out.buildings.uv!.buffer, out.buildings.style!.buffer,
       out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer, out.flat.style!.buffer,
-      props.trees.buffer, props.lamps.buffer, props.signals.buffer, props.furniture.buffer,
+      props.trees.buffer, props.lamps.buffer, props.signals.buffer, props.furniture.buffer, props.parked.buffer,
       grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer), ...trams.map((t) => t.buffer),
     ];
     (self as unknown as Worker).postMessage(out, transfer);
