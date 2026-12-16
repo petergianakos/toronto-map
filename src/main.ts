@@ -60,6 +60,7 @@ async function boot() {
   const props = new Props(scene, streamer);
   const traffic = new Traffic(scene, streamer);
   const car = new Car(scene);
+  car.obstacles = (x, z, fx, fz) => props.collideBox(x, z, fx, fz, 2.25, 0.95);
   const chase = new ChaseCamera(camera, renderer.domElement);
   const post = new Post(renderer, scene, camera);
   const hud = new Hud(document.body);
@@ -156,6 +157,7 @@ async function boot() {
   const clock = new THREE.Clock();
   let fps = 60;
   const focus = new THREE.Vector3();
+  const camDir = new THREE.Vector3();
   let placeTimer = 0;
   const loop = () => {
     const raw = clock.getDelta();
@@ -177,7 +179,8 @@ async function boot() {
     sky.updateEnv(renderer);
     {
       props.update(fx, fz, sky.night, performance.now() / 1000);
-      traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level);
+      camera.getWorldDirection(camDir);
+      traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
       // bumping into traffic
       const hit = traffic.collide(car.pos.x, car.pos.y, 1.9);
       if (hit) {

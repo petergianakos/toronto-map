@@ -67,6 +67,9 @@ export class Traffic {
   private tramJ = new Junctions();
   private version = -1;
   target = 30;
+  // the same street keeps the same Path object while its chunk stays loaded, so cars on it survive rebuilds
+  private pathCache = new WeakMap<object, Path>();
+  private view = { fx: 0, fz: -1 };
 
   constructor(scene: THREE.Scene, private streamer: ChunkStreamer) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3, envMapIntensity: 0.8 });
@@ -94,11 +97,13 @@ export class Traffic {
     this.tramJ = new Junctions();
     for (const c of this.streamer.loaded.values()) {
       for (const r of c.roads) if (r.c <= 5 || r.c === 7) {
-        const path = makePath(r.p, r.c);
+        let path = this.pathCache.get(r);
+        if (!path) this.pathCache.set(r, (path = makePath(r.p, r.c)));
         if (path.total > 4) { this.roadPaths.push(path); this.roadJ.add(path); }
       }
       for (const t of c.trams) {
-        const path = makePath(t, 2);
+        let path = this.pathCache.get(t);
+        if (!path) this.pathCache.set(t, (path = makePath(t, 2)));
         if (path.total > 4) { this.tramPaths.push(path); this.tramJ.add(path); }
       }
     }
@@ -119,7 +124,10 @@ export class Traffic {
       const d = Math.random() * path.total;
       const q = at(path, d);
       const dist = Math.hypot(q.x - px, q.z - pz);
-      if (dist < (tram ? 120 : 70) || dist > (tram ? 600 : 420)) continue;
+      if (dist < 60 || dist > (tram ? 650 : 480)) continue;
+      // appear only where the player isn't looking (behind the camera, or far off in the haze)
+      const facing = ((q.x - px) * this.view.fx + (q.z - pz) * this.view.fz) / dist;
+      if (facing > -0.2 && dist < 380) continue;
       const kind = Math.random() < 0.6 ? 0 : Math.random() < 0.75 ? 1 : 2;
       const a: Agent = {
         path, d, dir: Math.random() < 0.5 ? 1 : -1, speed: 0, max: tram ? 11 : CAR_SPEED[path.c] * (0.85 + Math.random() * 0.25),
@@ -195,16 +203,22 @@ export class Traffic {
   }
 
   frozen = false;
-  update(dt: number, px: number, pz: number, vx: number, vz: number, level: number) {
+  update(dt: number, px: number, pz: number, vx: number, vz: number, level: number, camFx = 0, camFz = -1) {
+    const fl = Math.hypot(camFx, camFz) || 1;
+    this.view.fx = camFx / fl; this.view.fz = camFz / fl;
     if (this.frozen) dt = 0;
     if (this.streamer.version !== this.version) {
       this.version = this.streamer.version;
       this.rebuildNetwork();
     }
     this.target = [12, 28, 45][level] ?? 28;
-    // keep the population up, drop agents that fell far behind
-    this.agents = this.agents.filter((a) => Math.hypot(a.x - px, a.z - pz) < 520);
-    this.streetcars = this.streetcars.filter((a) => Math.hypot(a.x - px, a.z - pz) < 750);
+    // keep the population up; drop agents only once they're far away and out of view
+    const keep = (a: Agent, far: number) => {
+      const dx = a.x - px, dz = a.z - pz, d = Math.hypot(dx, dz);
+      return d < far || (d < far * 1.8 && (dx * this.view.fx + dz * this.view.fz) / d > 0.3);
+    };
+    this.agents = this.agents.filter((a) => keep(a, 560));
+    this.streetcars = this.streetcars.filter((a) => keep(a, 750));
     for (let i = 0; i < 3 && this.agents.length < this.target; i++) this.spawn(px, pz, false);
     if (this.streetcars.length < 5) this.spawn(px, pz, true);
     const player = { x: px, z: pz, vx, vz };

@@ -256,6 +256,7 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
     const counts = [0, 0, 0];
     let nl = 0, ns = 0;
     const per = lim.trees / 3;
+    this.solid.clear();
     for (const c of this.streamer.loaded.values()) {
       const { trees, lamps, signals } = c.props;
       for (let i = 0; i < trees.length; i += 4) {
@@ -264,6 +265,7 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
         const v = trees[i + 3] | 0, m = this.trees[v];
         if (counts[v] >= per) continue;
         const s = trees[i + 2];
+        this.addSolid(tx, tz, 0.25 * s);
         tmp.position.set(tx, 0, tz);
         tmp.rotation.set(0, hash(tx * 0.37 + tz) * 6.283, 0);
         tmp.scale.set(s, s * (0.9 + hash(tz) * 0.25), s);
@@ -276,6 +278,7 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
       }
       for (let i = 0; i < lamps.length && nl < 6000; i += 3) {
         if ((lamps[i] - x) ** 2 + (lamps[i + 1] - z) ** 2 > r2) continue;
+        this.addSolid(lamps[i], lamps[i + 1], 0.18);
         tmp.position.set(lamps[i], 0, lamps[i + 1]);
         tmp.rotation.set(0, lamps[i + 2], 0);
         tmp.scale.set(1, 1, 1);
@@ -286,6 +289,7 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
       }
       for (let i = 0; i < signals.length && ns < 1500; i += 3) {
         if ((signals[i] - x) ** 2 + (signals[i + 1] - z) ** 2 > r2) continue;
+        this.addSolid(signals[i], signals[i + 1], 0.22);
         tmp.position.set(signals[i], 0, signals[i + 1]);
         tmp.rotation.set(0, signals[i + 2], 0);
         tmp.scale.set(1, 1, 1);
@@ -306,4 +310,41 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
   }
 
   set visible(v: boolean) { this.group.visible = v; }
+
+  // ---- poles and trunks are solid: a coarse grid of [x, z, radius] for quick lookups ----
+  private solid = new Map<number, number[]>();
+  private addSolid(x: number, z: number, r: number) {
+    const k = Math.floor(x / 8) * 65536 + Math.floor(z / 8);
+    let a = this.solid.get(k);
+    if (!a) this.solid.set(k, (a = []));
+    a.push(x, z, r);
+  }
+
+  /** Push-out for a car-shaped box (centre, forward unit vector, half length/width) against nearby poles and trunks. */
+  collideBox(x: number, z: number, fx: number, fz: number, hl: number, hw: number) {
+    const gx = Math.floor(x / 8), gz = Math.floor(z / 8);
+    let best: { nx: number; nz: number; depth: number } | null = null;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const a = this.solid.get((gx + dx) * 65536 + gz + dz);
+      if (!a) continue;
+      for (let i = 0; i < a.length; i += 3) {
+        const px = a[i] - x, pz = a[i + 1] - z, r = a[i + 2];
+        // pole in the car's own frame
+        const lf = px * fx + pz * fz, ls = px * -fz + pz * fx;
+        const cf = Math.max(-hl, Math.min(hl, lf)), cs = Math.max(-hw, Math.min(hw, ls));
+        const ef = lf - cf, es = ls - cs, d = Math.hypot(ef, es);
+        let nf: number, ns: number, depth: number;
+        if (d > 1e-4) {
+          if (d >= r) continue;
+          nf = -ef / d; ns = -es / d; depth = r - d;
+        } else {
+          // centre inside the box: push out the shortest way
+          const df = hl - Math.abs(lf), ds = hw - Math.abs(ls);
+          if (df < ds) { nf = -Math.sign(lf) || -1; ns = 0; depth = df + r; } else { nf = 0; ns = -Math.sign(ls) || -1; depth = ds + r; }
+        }
+        if (!best || depth > best.depth) best = { nx: nf * fx + ns * -fz, nz: nf * fz + ns * fx, depth };
+      }
+    }
+    return best;
+  }
 }
