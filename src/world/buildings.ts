@@ -8,6 +8,10 @@ export const buildingUniforms = {
   uNight: { value: 0 },
   uTime: { value: 0 },
   uSky: { value: new THREE.Color(0.7, 0.8, 0.9) },
+  uSkyTop: { value: new THREE.Color(0.3, 0.5, 0.9) },
+  uSkyHor: { value: new THREE.Color(0.7, 0.8, 0.9) },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uSunCol: { value: new THREE.Color(1, 1, 1) },
   uFacade: { value: null as THREE.Texture | null },
   uBays: { value: FACADE_BAYS.map(([w, h]) => new THREE.Vector2(w, h)) },
   uWalls: { value: null as THREE.Texture | null },
@@ -44,6 +48,10 @@ varying vec3 vWNor;
 uniform float uNight;
 uniform float uTime;
 uniform vec3 uSky;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHor;
+uniform vec3 uSunDir;
+uniform vec3 uSunCol;
 uniform sampler2D uFacade;
 uniform vec2 uBays[8];
 uniform sampler2D uWalls;
@@ -54,6 +62,23 @@ vec3 bumpN = vec3(0.0);
 float winMask = 0.0; float winRnd = 0.0; float farFade = 0.0; float shopLit = 0.0; vec3 glassGlow = vec3(0.0);
 float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 ${ATLAS_GLSL}
+// What a window reflects, looking along R: sky with the sun above, a skyline of other towers near the
+// horizon (with lit windows at night), the street below.
+vec3 reflectWorld(vec3 R, float seed) {
+  float az = atan(R.z, R.x) * 9.0 + seed;
+  float id = floor(az);
+  float tower = 0.015 + 0.3 * pow(h21(vec2(id, 3.0)), 2.2);
+  tower = max(tower, 0.015 + 0.18 * pow(h21(vec2(floor(az * 2.3), 7.0)), 3.0));
+  vec3 sky = mix(uSkyHor, uSkyTop, pow(clamp(R.y, 0.0, 1.0), 0.5));
+  float sd = max(dot(R, normalize(uSunDir)), 0.0);
+  sky += uSunCol * (pow(sd, 900.0) * 6.0 + pow(sd, 40.0) * 0.4) * (1.0 - uNight);
+  vec3 bld = mix(vec3(0.16, 0.17, 0.19), uSkyHor * 0.55, 0.45) * (0.7 + 0.5 * h21(vec2(id, 9.0)));
+  float lit = step(0.8, h21(floor(vec2(az * 6.0, R.y * 60.0)))) * uNight;
+  bld = bld * (1.0 - uNight * 0.8) + vec3(1.0, 0.75, 0.45) * lit * 0.5;
+  vec3 col = R.y > tower ? sky : bld;
+  if (R.y < 0.0) col = mix(vec3(0.07, 0.07, 0.075) * (1.0 - uNight * 0.6), uSkyHor * 0.3, 0.3);
+  return col;
+}
 // a photo material, re-tinted towards the building's own colour
 vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, vec3 B) {
   vec2 uv = uvM / uWallSize[int(cell)];
@@ -100,20 +125,56 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
     // window frames / trim from the layout texture
     wallC = mix(wallC, vec3(0.62, 0.62, 0.6) * (0.6 + 0.4 * lum), step(0.88, red) * (1.0 - far) * 0.8);
     vec3 V = normalize(cameraPosition - vWPos);
-    float fres = pow(1.0 - clamp(dot(V, vWNor), 0.0, 1.0), 3.0);
     vec3 interior = mix(vec3(0.015, 0.022, 0.03), vec3(0.09, 0.08, 0.07), step(0.75, winRnd));
     // blinds pulled part-way down in some windows
     interior = mix(interior, vec3(0.32, 0.3, 0.27), step(0.6, h21(floor(cu) + 9.0)) * step(1.0 - fract(cu.y) * 1.6, h21(floor(cu) + 4.0) * 0.6) * (1.0 - far));
-    // what the glass reflects: sky when the reflection points up, the street/city otherwise
-    vec3 R = reflect(-V, vWNor);
-    vec3 env = mix(vec3(0.05, 0.055, 0.06), uSky * vec3(0.8, 0.9, 1.05), smoothstep(-0.02, 0.35, R.y));
-    // every pane is a little different (angle, blinds, tint)
+    // each pane is a flat mirror set very slightly differently, so reflections break up a little at the joins
     float pane = h21(floor(cu) * 1.7 + 3.1);
-    vec3 refl = env * (0.06 + 0.55 * fres) * (0.55 + 0.7 * pane) * (1.0 - uNight * 0.85);
-    vec3 glass = interior;
-    if (st == 0.0 || st == 6.0) glass = mix(glass, diffuseColor.rgb * 0.35, 0.5);
+    vec3 Np = normalize(vWNor + T * (pane - 0.5) * 0.035 + vec3(0.0, (h21(floor(cu) + 5.0) - 0.5) * 0.025, 0.0) * (1.0 - far));
+    vec3 R = reflect(-V, Np);
+    // curtain-wall towers have coated, mirror-like glass; ordinary windows reflect less head-on
+    float coated = (st == 0.0 || st == 6.0) ? 1.0 : 0.0;
+    float f0 = mix(0.08, 0.3, coated);
+    float fres = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(V, Np), 0.0, 1.0), 5.0);
+    vec3 refl = reflectWorld(R, floor(dot(vWPos.xz, vWNor.xz)) * 0.37);
+    if (coated > 0.5) refl *= mix(vec3(1.0), diffuseColor.rgb / max(dot(diffuseColor.rgb, vec3(0.33)), 0.05), 0.35);
+    refl *= 0.93 + 0.14 * pane;
+    vec3 glass = interior * (1.0 - fres);
+    if (coated > 0.5) glass = mix(glass, diffuseColor.rgb * 0.25, 0.4) * (1.0 - fres);
+    glassGlow = refl * fres * g;
+    if (s == 7.0) {
+      // shops: lit interiors in each shop's own colours, shelves, and a sign board over the windows
+      float shop = floor(cu.x / 2.0);
+      vec3 hue = 0.5 + 0.5 * cos(6.2831 * (h21(vec2(shop, 1.0)) + vec3(0.0, 0.33, 0.67)));
+      // inside: a dim room, shelves of colourful goods, bright ceiling lights near the top
+      float row = floor(vFuv.y * 6.0);
+      vec2 item = floor(vec2(vFuv.x * 8.0, row));
+      vec3 goods = 0.5 + 0.5 * cos(6.2831 * (h21(item + shop) + vec3(0.0, 0.33, 0.67)));
+      vec3 shopIn = vec3(0.16, 0.14, 0.12);
+      shopIn = mix(shopIn, goods * 0.3, step(0.45, h21(item * 1.3 + shop * 3.0)) * step(vFuv.y, 2.4) * 0.35 * (1.0 - far));
+      shopIn *= 0.75 + 0.25 * step(0.25, fract(vFuv.y * 6.0)); // shelf edges
+      shopIn += vec3(1.0, 0.95, 0.85) * smoothstep(2.9, 3.4, vFuv.y) * 0.55;
+      shopIn *= mix(vec3(1.0), hue * 1.4, 0.2);
+      // street-level windows mostly show what's inside; the reflection is a faint, darker copy of the street
+      float fs = 0.05 + 0.5 * pow(1.0 - clamp(dot(V, Np), 0.0, 1.0), 5.0);
+      glass = shopIn * 0.3 * (1.0 - fs);
+      glassGlow = (refl * fs * 0.45 + shopIn * 0.5 * (1.0 - fs)) * g;
+    }
     diffuseColor.rgb = mix(wallC, glass, g);
-    glassGlow = refl * g;
+    if (s == 7.0 && vFuv.y > 3.7 && vFuv.y < 4.45 && far < 0.9 && h21(vec2(floor(cu.x / 2.0), 11.0)) > 0.25) {
+      float shop = floor(cu.x / 2.0);
+      float sh = h21(vec2(shop, 6.0));
+      vec3 board = sh < 0.33 ? vec3(0.06, 0.06, 0.07) : sh < 0.6 ? vec3(0.55, 0.06, 0.05) : sh < 0.8 ? vec3(0.04, 0.14, 0.3) : vec3(0.75, 0.72, 0.66);
+      vec3 ink = sh > 0.8 ? vec3(0.08) : vec3(1.0, 0.95, 0.85);
+      // a line of blocky "lettering" across the middle of the sign
+      float x = vFuv.x * 2.2;
+      float inText = step(abs(fract(cu.x / 2.0) - 0.5), 0.3) * step(3.88, vFuv.y) * step(vFuv.y, 4.27);
+      float glyph = step(0.18, fract(x)) * step(fract(x), 0.82) * step(0.3, h21(floor(vec2(x * 3.0, vFuv.y * 13.0)) + shop));
+      float letters = inText * glyph * step(0.2, h21(vec2(floor(x), shop)));
+      diffuseColor.rgb = mix(board, ink, letters);
+      glassGlow = ink * letters * uNight * 0.9 + board * uNight * 0.15;
+      winMask = 0.0;
+    } else
     winMask = g * step(0.5, tex.g + far);
     bumpN = normalize(mix(bumpN, vWNor, g));
     shopLit = s == 7.0 ? 1.0 : 0.0;
@@ -158,6 +219,13 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
     vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), vWNor + vec3(0.0, 0.0, 1e-4)));
     vec3 B = normalize(cross(vWNor, T));
     diffuseColor.rgb = photoWall(6.0, vec2(dot(vWPos, T), dot(vWPos, B)), diffuseColor.rgb, 0.8, vWNor, T, B);
+  }
+  // walls darken where they meet the street (less sky light, splash dirt), and weather with soft
+  // vertical streaks under the window sills
+  if (abs(vWNor.y) < 0.5) {
+    float base = mix(0.55, 1.0, smoothstep(0.0, 2.2, vWPos.y));
+    float streak = 1.0 - 0.07 * smoothstep(0.55, 1.0, h21(vec2(floor(vFuv.x * 1.3), 0.0))) * (1.0 - farFade);
+    diffuseColor.rgb *= base * streak;
   }
 }`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

@@ -13,8 +13,8 @@ export interface QualityLevel {
 
 export const LEVELS: QualityLevel[] = [
   { name: 'low', dpr: 0.75, radius: 1, fogNear: 180, fogFar: 520, bloom: false, shadows: 0 },
-  { name: 'medium', dpr: 1, radius: 1, fogNear: 260, fogFar: 700, bloom: false, shadows: 1024 },
-  { name: 'high', dpr: 1.5, radius: 2, fogNear: 350, fogFar: 1000, bloom: true, shadows: 2048 },
+  { name: 'medium', dpr: 1, radius: 2, fogNear: 350, fogFar: 1050, bloom: false, shadows: 1024 },
+  { name: 'high', dpr: 1.5, radius: 3, fogNear: 500, fogFar: 1700, bloom: true, shadows: 2048 },
 ];
 
 export class Quality {

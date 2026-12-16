@@ -29,6 +29,7 @@ export class Sky {
     uSunDir: { value: new THREE.Vector3() },
     uSunCol: { value: new THREE.Color() },
     uNight: { value: 0 },
+    uTime: { value: 0 },
   };
   night = 0;
   // a tiny copy of the sky (and a grey city below the horizon) for glossy reflections on the car
@@ -71,9 +72,13 @@ export class Sky {
       fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: `
-        uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uNight;
+        uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uNight; uniform float uTime;
         varying vec3 vDir;
         float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+        float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
         void main(){
           vec3 d = normalize(vDir);
           float y = max(d.y, 0.0);
@@ -83,6 +88,20 @@ export class Sky {
           vec3 cell = floor(d * 260.0);
           float star = step(0.9975, h(cell)) * uNight * smoothstep(0.05, 0.3, d.y);
           col += vec3(star);
+          // clouds on a flat layer high above, drifting with the wind; fade out towards the horizon
+          if (d.y > 0.02) {
+            vec2 cp = d.xz / (d.y + 0.08) * 1.6 + vec2(uTime * 0.012, uTime * 0.004);
+            float n = fbm(cp);
+            float cover = smoothstep(0.48, 0.78, n);
+            float thick = smoothstep(0.5, 0.95, fbm(cp * 1.7 + 3.0));
+            float lit = clamp(dot(normalize(uSunDir), vec3(0.0, 1.0, 0.0)) * 0.5 + 0.6, 0.0, 1.0);
+            vec3 cBright = mix(uHor, vec3(1.0), 0.65) * mix(vec3(1.0), uSunCol, 0.35) * (0.55 + 0.6 * lit);
+            vec3 cDark = mix(uTop, uHor, 0.5) * 0.75;
+            vec3 cloud = mix(cBright, cDark, thick * 0.6);
+            cloud += uSunCol * pow(s, 8.0) * 0.6 * cover; // silver lining near the sun
+            cloud = mix(cloud, uTop * 0.35 + vec3(0.02), uNight * 0.85);
+            col = mix(col, cloud, cover * smoothstep(0.02, 0.25, d.y) * 0.92);
+          }
           if (d.y < 0.0) col = uHor * 0.9;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -128,7 +147,12 @@ export class Sky {
     this.uniforms.uSunDir.value.set(Math.cos(a), elev, 0.5);
     this.night = 1 - THREE.MathUtils.smoothstep(elev, -0.12, 0.12);
     this.uniforms.uNight.value = this.night;
+    this.uniforms.uTime.value += dt * Math.max(1, this.speed);
     buildingUniforms.uNight.value = this.night;
+    buildingUniforms.uSkyTop.value.copy(k.top);
+    buildingUniforms.uSkyHor.value.copy(k.hor);
+    buildingUniforms.uSunDir.value.set(Math.cos(a), elev, 0.5).normalize();
+    buildingUniforms.uSunCol.value.copy(k.sun);
     buildingUniforms.uTime.value = performance.now() / 1000;
     this.fog.color.copy(k.hor).lerp(k.top, 0.25);
     this.dome.position.copy(camera.position);

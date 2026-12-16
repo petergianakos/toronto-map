@@ -20,10 +20,39 @@ function paint(g: THREE.BufferGeometry, c: THREE.Color | ((y: number, x: number,
 }
 const hash = (x: number) => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
 
+/** Leaf clusters drawn on a canvas: many small leaves in varied greens with see-through gaps.
+ * The bottom-left corner is solid bark colour, used by the trunk and branches. */
+function leafTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 420; i++) {
+    const x = 128 + (rnd() - 0.5) * 230 * Math.sqrt(rnd()) * 1.1, y = 128 + (rnd() - 0.5) * 230 * Math.sqrt(rnd()) * 1.1;
+    if (Math.hypot(x - 128, y - 128) > 118) continue;
+    const l = 22 + rnd() * 26, h = 85 + rnd() * 30, sat = 35 + rnd() * 30;
+    g.fillStyle = `hsl(${h}, ${sat}%, ${l}%)`;
+    g.save();
+    g.translate(x, y);
+    g.rotate(rnd() * Math.PI * 2);
+    g.beginPath();
+    g.ellipse(0, 0, 7 + rnd() * 5, 3.5 + rnd() * 2.5, 0, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  g.fillStyle = '#3a2c22';
+  g.fillRect(0, 248, 8, 8);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 /** A broadleaf tree (maple/oak-ish) about 9 m tall: trunk, branches and a lumpy crown, darker inside and below. */
 function treeGeometry(variant: number) {
   const parts: THREE.BufferGeometry[] = [];
-  const bark = new THREE.Color(0.11, 0.08, 0.06);
+  const bark = new THREE.Color(0.75, 0.75, 0.75); // the bark colour comes from the texture corner
   const trunk = new THREE.CylinderGeometry(0.16, 0.26, 4.2, 7);
   trunk.translate(0, 2.1, 0);
   parts.push(paint(trunk, bark));
@@ -35,28 +64,37 @@ function treeGeometry(variant: number) {
     b.translate(0, 3.6, 0);
     parts.push(paint(b, bark));
   }
-  const blobs = variant === 2 ? 5 : 6;
-  for (let i = 0; i < blobs; i++) {
-    const r = 1.6 + hash(i + variant * 7) * 1.1;
-    const s = new THREE.IcosahedronGeometry(r, 1);
-    // lumpy, so it doesn't read as a ball
-    const p = s.attributes.position;
-    for (let k = 0; k < p.count; k++) {
-      const x = p.getX(k), y = p.getY(k), z = p.getZ(k);
-      const n = 0.82 + 0.3 * hash(Math.round(x * 3) * 13 + Math.round(y * 3) * 7 + Math.round(z * 3) + i);
-      p.setXYZ(k, x * n, y * n * 0.85, z * n);
+  // the crown: dozens of crossed leaf cards (alpha-cut leaf texture) filling a lumpy volume.
+  // Normals point out from the crown centre so it shades like a soft, leafy mass, not flat cards.
+  const centre = new THREE.Vector3(0, 6.4, 0);
+  const cards = variant === 2 ? 30 : 38;
+  const rx = variant === 1 ? 2.6 : 3.1, ry = variant === 1 ? 2.9 : 2.4;
+  for (let i = 0; i < cards; i++) {
+    const u = hash(i * 1.7 + variant * 31), v = hash(i * 2.3 + variant * 17 + 5), w = hash(i * 3.1 + variant * 7 + 9);
+    const th = u * Math.PI * 2, ph = Math.acos(1 - 2 * v), rr = Math.cbrt(w) * 0.85;
+    const pos = new THREE.Vector3(Math.sin(ph) * Math.cos(th) * rx * rr, Math.cos(ph) * ry * rr, Math.sin(ph) * Math.sin(th) * rx * rr).add(centre);
+    const size = 1.9 + hash(i + variant * 3) * 1.1;
+    const q = new THREE.PlaneGeometry(size, size);
+    q.rotateX(hash(i * 5.1) * Math.PI);
+    q.rotateY(hash(i * 6.7) * Math.PI);
+    q.rotateZ(hash(i * 8.3) * Math.PI);
+    q.translate(pos.x, pos.y, pos.z);
+    const qp = q.attributes.position, qn = q.attributes.normal;
+    for (let k = 0; k < qp.count; k++) {
+      const n = new THREE.Vector3(qp.getX(k), qp.getY(k), qp.getZ(k)).sub(centre);
+      n.y += 1.2; // a bit more sky light on the whole crown
+      n.normalize();
+      qn.setXYZ(k, n.x, n.y, n.z);
     }
-    const a = (i / blobs) * Math.PI * 2 + variant;
-    const d = i === 0 ? 0 : 1.5 + hash(i * 3 + variant) * 0.6;
-    s.translate(Math.cos(a) * d, 6 + (i === 0 ? 1.2 : hash(i + 11) * 1.6 - 0.3), Math.sin(a) * d);
-    s.computeVertexNormals();
-    parts.push(paint(s, (y, x, z) => {
-      // light from above, darker on the underside and inside of the crown
-      const k = THREE.MathUtils.clamp((y - 4.2) / 4.5, 0, 1);
-      const outer = Math.min(1, Math.hypot(x, z) / 3.2);
-      return new THREE.Color(0.06, 0.12, 0.035).multiplyScalar(0.55 + 0.6 * k + 0.25 * outer);
+    parts.push(paint(q, (y, x, z) => {
+      // darker inside and underneath the crown
+      const k = THREE.MathUtils.clamp((y - 4.4) / 4.2, 0, 1);
+      const outer = Math.min(1, Math.hypot(x, z) / rx);
+      return new THREE.Color(0.5, 0.62, 0.42).multiplyScalar(0.45 + 0.45 * k + 0.3 * outer);
     }));
   }
+  for (const g of parts.slice(0, 4)) g.attributes.uv && (g.attributes.uv as THREE.BufferAttribute).array.fill(0.01);
+  for (const g of parts) if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   return mergeGeometries(parts.map((g) => g.toNonIndexed()))!;
 }
 
@@ -140,7 +178,7 @@ export class Props {
   private uNightL = { value: 0 };
 
   constructor(scene: THREE.Scene, private streamer: ChunkStreamer) {
-    const leaf = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const leaf = new THREE.MeshLambertMaterial({ vertexColors: true, map: leafTexture(), alphaTest: 0.45, side: THREE.DoubleSide });
     this.trees = [0, 1, 2].map((v) => {
       const m = new THREE.InstancedMesh(treeGeometry(v), leaf, LIMITS[2].trees / 2);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.count * 3), 3);
