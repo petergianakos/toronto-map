@@ -58,6 +58,11 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
   vec3 c = atlasCell(uWalls, vec2(4.0, 2.0), cell, uv).rgb;
   vec3 n = unpackN(atlasCell(uWallsN, vec2(4.0, 2.0), cell, uv));
   bumpN = normalize(T * n.x * 0.9 + B * n.y * 0.9 + N * n.z);
+  // concrete and stucco photos are warm-tinted: keep their texture, take the colour from the building
+  if (cell == 4.0 || cell == 5.0) {
+    float ml = dot(uWallMean[int(cell)], vec3(0.3, 0.55, 0.15));
+    return vec3(dot(c, vec3(0.3, 0.55, 0.15)) / ml) * mix(vec3(ml), tint, tintAmt);
+  }
   return c * mix(vec3(1.0), clamp(tint / max(uWallMean[int(cell)], vec3(0.02)), 0.3, 3.0), tintAmt);
 }`)
     .replace('#include <color_fragment>', `#include <color_fragment>

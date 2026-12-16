@@ -1,0 +1,134 @@
+// The player's car: a rounded four-door hatch built from side profiles, glossy clear-coated paint,
+// tinted glass, real wheels in proper arches (front ones steer, all of them spin), lights that glow.
+import * as THREE from 'three';
+
+const L = 4.4; // length (−z is the front)
+
+/** Side profile (z, y) of the body below the windows, with wheel-arch notches cut out of the bottom. */
+function bodyProfile() {
+  const s = new THREE.Shape();
+  const arch = (cz: number) => {
+    // notch for a wheel of radius 0.35 centred at (cz, 0.35), 0.42 opening
+    s.lineTo(cz + 0.47, 0.3);
+    s.absarc(cz, 0.36, 0.43, -0.12, Math.PI + 0.12, false);
+    s.lineTo(cz - 0.47, 0.3);
+  };
+  s.moveTo(2.2, 0.3);           // rear bottom
+  arch(1.38);                   // rear wheel
+  arch(-1.35);                  // front wheel
+  s.lineTo(-2.12, 0.3);
+  s.quadraticCurveTo(-2.24, 0.3, -2.24, 0.48); // front bumper
+  s.quadraticCurveTo(-2.24, 0.74, -2.05, 0.8);  // nose
+  s.lineTo(-1.0, 0.95);         // hood
+  s.lineTo(1.75, 0.98);         // beltline
+  s.quadraticCurveTo(2.2, 0.98, 2.22, 0.75); // tail
+  s.lineTo(2.25, 0.45);
+  s.quadraticCurveTo(2.25, 0.3, 2.2, 0.3);
+  return s;
+}
+/** The cabin (glass area) above the beltline. */
+function cabinProfile(inset = 0) {
+  const s = new THREE.Shape();
+  s.moveTo(-0.98 + inset, 0.95);
+  s.quadraticCurveTo(-0.45 + inset, 1.33 - inset, -0.15, 1.42 - inset);
+  s.lineTo(1.0, 1.44 - inset);
+  s.quadraticCurveTo(1.6 - inset, 1.42 - inset, 1.9 - inset, 1.0);
+  s.lineTo(-0.98 + inset, 0.95);
+  return s;
+}
+/** Extrude a (z, y) profile across the car's width, centred, with rounded edges. */
+function extrudeSide(shape: THREE.Shape, width: number, bevel: number) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.9, bevelSegments: 3, curveSegments: 10 });
+  // turn it so shape x -> car z and the extrusion runs across the car (a rotation, so faces stay outward)
+  g.rotateY(-Math.PI / 2);
+  g.translate((width - bevel * 2) / 2, 0, 0);
+  g.computeVertexNormals();
+  return g;
+}
+
+function wheel(paint: THREE.Material, tyreMat: THREE.Material, rimMat: THREE.Material) {
+  const w = new THREE.Group();
+  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 20), tyreMat);
+  tyre.rotation.z = Math.PI / 2;
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.25, 20), rimMat);
+  rim.rotation.z = Math.PI / 2;
+  w.add(tyre, rim);
+  // five spokes so you can see it turning
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.4, 0.06), rimMat);
+    sp.position.x = 0.13;
+    sp.rotation.x = (i / 5) * Math.PI * 2;
+    w.add(sp);
+  }
+  void paint;
+  return w;
+}
+
+export interface CarModel {
+  root: THREE.Group;
+  body: THREE.Group;
+  wheels: THREE.Group[];
+  steer: THREE.Group[]; // front wheel pivots
+  tail: THREE.MeshBasicMaterial;
+  head: THREE.MeshBasicMaterial;
+}
+
+export function buildCarModel(color = 0x8c0d0d): CarModel {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.25, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.7 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x05080b, metalness: 0.2, roughness: 0.12, envMapIntensity: 0.45 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.7 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xbfc4c8, metalness: 1, roughness: 0.25 });
+  const tyre = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.92 });
+
+  const shell = new THREE.Mesh(extrudeSide(bodyProfile(), 1.84, 0.12), paint);
+  const cabin = new THREE.Mesh(extrudeSide(cabinProfile(), 1.6, 0.1), glass);
+  // roof panel and pillars in body colour over the glass
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.05, 1.15), paint);
+  roof.position.set(0, 1.425, 0.42);
+  body.add(roof);
+  // a dark underbody so you can't see through the wheel arches
+  const under = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.4, 4.1), black);
+  under.position.y = 0.48;
+  // bumpers, grille, mirrors
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 0.06), black);
+  grille.position.set(0, 0.52, -2.36);
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.18, 0.08), black);
+  rearBumper.position.set(0, 0.4, 2.38);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.13, 0.02), new THREE.MeshStandardMaterial({ color: 0xeef0f4, roughness: 0.6 }));
+  plate.position.set(0, 0.62, 2.39);
+  body.add(shell, cabin, under, grille, rearBumper, plate);
+  for (const sx of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.16), paint);
+    m.position.set(sx * 1.0, 1.04, -0.85);
+    body.add(m);
+  }
+  // lights
+  const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.55, 1.35), toneMapped: false });
+  const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.04, 0.03), toneMapped: false });
+  for (const sx of [-1, 1]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.08), head);
+    h.position.set(sx * 0.6, 0.74, -2.27);
+    h.rotation.x = -0.25;
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.05), tail);
+    t.position.set(sx * 0.58, 0.84, 2.36);
+    body.add(h, t);
+  }
+  const wheels: THREE.Group[] = [];
+  const steer: THREE.Group[] = [];
+  for (const [x, z] of [[-0.8, -1.35], [0.8, -1.35], [-0.8, 1.38], [0.8, 1.38]]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 0.35, z);
+    const w = wheel(paint, tyre, chrome);
+    if (x < 0) w.rotation.y = Math.PI; // rims face outwards
+    pivot.add(w);
+    root.add(pivot);
+    wheels.push(w);
+    if (z < 0) steer.push(pivot);
+  }
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; } });
+  void L;
+  return { root, body, wheels, steer, tail, head };
+}

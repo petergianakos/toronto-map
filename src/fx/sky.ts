@@ -31,6 +31,13 @@ export class Sky {
     uNight: { value: 0 },
   };
   night = 0;
+  // a tiny copy of the sky (and a grey city below the horizon) for glossy reflections on the car
+  private envScene = new THREE.Scene();
+  private envMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true });
+  private envSphere: THREE.Mesh;
+  private pmrem: THREE.PMREMGenerator | null = null;
+  private envTarget: THREE.WebGLRenderTarget | null = null;
+  private envTimer = 0;
 
   /** Sun shadows around the player: size = shadow map resolution (0 = off), range = half-width in metres. */
   setShadows(renderer: THREE.WebGLRenderer, size: number, range: number) {
@@ -49,7 +56,11 @@ export class Sky {
     s.radius = 3;
   }
 
-  constructor(scene: THREE.Scene) {
+  constructor(private scene: THREE.Scene) {
+    const sg = new THREE.SphereGeometry(10, 24, 12);
+    sg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(sg.attributes.position.count * 3), 3));
+    this.envSphere = new THREE.Mesh(sg, this.envMat);
+    this.envScene.add(this.envSphere);
     this.fog = new THREE.Fog(0xbfe0ff, 350, 1000);
     scene.fog = this.fog;
     scene.add(this.sun, this.sun.target, this.hemi);
@@ -120,6 +131,26 @@ export class Sky {
     buildingUniforms.uNight.value = this.night;
     this.fog.color.copy(k.hor).lerp(k.top, 0.25);
     this.dome.position.copy(camera.position);
+    this.envTimer -= dt;
+  }
+
+  /** Re-render the reflection environment every few seconds (cheap: a 24x12 sphere into a small cube map). */
+  updateEnv(renderer: THREE.WebGLRenderer) {
+    if (this.envTimer > 0 && this.envTarget) return;
+    this.envTimer = 3;
+    const k = this.sample(this.hours);
+    const top = k.top, hor = k.hor, ground = new THREE.Color(0.06, 0.06, 0.065).lerp(k.hor, 0.15);
+    const p = this.envSphere.geometry.attributes.position, c = this.envSphere.geometry.attributes.color;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i) / 10;
+      const col = y >= 0 ? hor.clone().lerp(top, Math.pow(y, 0.55)) : hor.clone().lerp(ground, Math.min(1, -y * 6));
+      c.setXYZ(i, col.r, col.g, col.b);
+    }
+    c.needsUpdate = true;
+    this.pmrem ??= new THREE.PMREMGenerator(renderer);
+    this.envTarget?.dispose();
+    this.envTarget = this.pmrem.fromScene(this.envScene, 0.02);
+    this.scene.environment = this.envTarget.texture;
   }
 
   get clock() {

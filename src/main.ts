@@ -244,6 +244,7 @@ async function boot() {
       }
     }
     sky.update(dt, camera, focus);
+    sky.updateEnv(renderer);
     if (mode !== 'real') props.update(fx, fz, sky.night, performance.now() / 1000);
     buildingUniforms.uSky.value.copy(sky.fog.color);
     post.render(sky.night);
