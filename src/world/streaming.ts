@@ -28,6 +28,8 @@ interface LoadedChunk {
   bFull: number;
   fFull: number;
   roads: { c: number; p: Float32Array }[];
+  props: BuiltChunk["props"];
+  trams: Float32Array[];
 }
 
 function toGeometry(g: GeomArrays): THREE.BufferGeometry {
@@ -44,6 +46,8 @@ function toGeometry(g: GeomArrays): THREE.BufferGeometry {
 
 export class ChunkStreamer {
   readonly loaded = new Map<string, LoadedChunk>();
+  /** bumps whenever a chunk is added or removed */
+  version = 0;
   private pending = new Set<string>();
   private queue: string[] = [];
   private available: Set<string>;
@@ -143,8 +147,10 @@ export class ChunkStreamer {
     group.name = `chunk ${d.key}`;
     const buildings = new THREE.Mesh(toGeometry(d.buildings), buildingMaterial);
     buildings.renderOrder = 2;
+    buildings.castShadow = buildings.receiveShadow = true;
     const flat = new THREE.Mesh(toGeometry(d.flat), flatMaterial);
     flat.renderOrder = 1;
+    flat.receiveShadow = true;
     group.add(flat, buildings);
     group.matrixAutoUpdate = false;
     group.visible = this.visible;
@@ -154,9 +160,10 @@ export class ChunkStreamer {
     const c: LoadedChunk = {
       key: d.key, cx, cz, group, buildings, flat,
       bLod: d.buildingsLodCount, fLod: d.flatLodCount, bFull: d.buildings.index.length, fFull: d.flat.index.length,
-      roads: d.roads,
+      roads: d.roads, props: d.props, trams: d.trams,
     };
     this.loaded.set(d.key, c);
+    this.version++;
     this.bytesLoaded += d.bytes;
     this.applyLod(c, dist);
   }
@@ -169,6 +176,7 @@ export class ChunkStreamer {
     c.flat.geometry.dispose();
     removeChunkCollision(key);
     this.loaded.delete(key);
+    this.version++;
   }
 
   get busyCount() {

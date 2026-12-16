@@ -1,12 +1,13 @@
 // Web Worker: fetches a chunk file and builds all of its geometry off the main thread.
 import earcut from 'earcut';
 import { BuildingBuilder, addBuilding } from './building-geom';
+import { placeProps } from './props-placement';
 import { CHUNK_SIZE } from './projection';
 import type { BuiltChunk, ChunkData, GeomArrays } from './chunk-types';
 import { COLLISION_CELL, WATER_RES, cellKey } from './chunk-types';
 import {
   ROAD_WIDTH, ROAD_COLOR, LINE_WHITE, LINE_YELLOW,
-  GREEN_COLOR, WATER_COLOR, RAIL_COLOR, type RGB,
+  GREEN_COLOR, WATER_COLOR, RAIL_COLOR, SURF, type RGB,
 } from './palette';
 
 // palette is sRGB; GPU vertex colours are linear
@@ -19,7 +20,10 @@ class Builder {
   pos: number[] = [];
   nor: number[] = [];
   col: number[] = [];
+  surf: number[] = [];
   idx: number[] = [];
+  /** surface type for the vertices that follow (see SURF in palette.ts) */
+  cur = 0;
   withNormals: boolean;
   constructor(withNormals: boolean) { this.withNormals = withNormals; }
   get vcount() { return this.pos.length / 3; }
@@ -27,12 +31,14 @@ class Builder {
     this.pos.push(x, y, z);
     if (this.withNormals) this.nor.push(nx, ny, nz);
     this.col.push(LIN[c[0] | 0], LIN[c[1] | 0], LIN[c[2] | 0]);
+    this.surf.push(this.cur);
   }
   out(): GeomArrays {
     return {
       position: new Float32Array(this.pos),
       normal: this.withNormals ? new Float32Array(this.nor) : undefined,
       color: new Uint8Array(this.col),
+      style: new Uint8Array(this.surf),
       index: new Uint32Array(this.idx),
     };
   }
@@ -57,10 +63,11 @@ function ringArea(r: number[]) {
 }
 
 // ---------------- buildings ----------------
-function buildBuildings(data: ChunkData, ox: number, oz: number, edges: number[]) {
+function buildBuildings(data: ChunkData, ox: number, oz: number, edges: number[], rings: number[][]) {
   const items = data.b.map((b) => {
     const ring = decode(b, 7, ox, oz);
     const area = Math.abs(ringArea(ring));
+    if (b[2] < 20) rings.push(ring); // footprints that reach the ground (min height under 2 m)
     return { rec: b, ring, big: b[0] / 10 >= 18 || area > 900 };
   });
   // big buildings first, so the cheap distant version is just a shorter draw range
@@ -144,18 +151,34 @@ function buildFlat(data: ChunkData, ox: number, oz: number) {
   const waterPolys: number[][] = [];
   // painter's order: green, water, rails, roads (small first), markings
   const greens = data.g.slice().sort((a, b) => [3, 2, 4, 0, 1].indexOf(a[0] as number) - [3, 2, 4, 0, 1].indexOf(b[0] as number));
+  B.cur = SURF.GRASS;
   for (const g of greens) polygon(B, g.slice(1) as number[][], 0, GREEN_COLOR[g[0] as number] ?? GREEN_COLOR[0], ox, oz);
+  B.cur = SURF.WATER;
   for (const w of data.w) {
     polygon(B, w, 0, WATER_COLOR, ox, oz);
     waterPolys.push(...w.map((r) => decode(r, 0, ox, oz)));
   }
   const roads = data.r.map((r) => ({ c: r[0], p: decode(r, 1, ox, oz) }));
-  for (const l of data.l) ribbon(B, decode(l, 1, ox, oz), l[0] === 2 ? 1.6 : 4, 0, RAIL_COLOR[l[0]]);
+  B.cur = SURF.RAIL;
+  for (const l of data.l) if (l[0] !== 2) ribbon(B, decode(l, 1, ox, oz), 4, 0, RAIL_COLOR[l[0]]);
   const order = [8, 6, 5, 7, 4, 3, 2, 1, 0];
   roads.sort((a, b) => order.indexOf(a.c) - order.indexOf(b.c));
-  // kerbs (slightly wider, lighter) under the major roads
-  for (const r of roads) if (r.c <= 4) ribbon(B, r.p, ROAD_WIDTH[r.c] + 1.6, 0, [150, 146, 136]);
-  for (const r of roads) ribbon(B, r.p, ROAD_WIDTH[r.c], 0, ROAD_COLOR[r.c]);
+  // sidewalks along city streets (wide downtown, narrower on side streets), then the asphalt on top
+  B.cur = SURF.SIDEWALK;
+  for (const r of roads) if (r.c >= 2 && r.c <= 5) ribbon(B, r.p, ROAD_WIDTH[r.c] + (r.c <= 3 ? 7 : 4.4), 0, [178, 174, 166]);
+  B.cur = SURF.KERB;
+  for (const r of roads) if (r.c <= 5) ribbon(B, r.p, ROAD_WIDTH[r.c] + 0.5, 0, [196, 192, 184]);
+  for (const r of roads) {
+    B.cur = r.c === 8 ? SURF.SIDEWALK : SURF.ASPHALT;
+    ribbon(B, r.p, ROAD_WIDTH[r.c], 0, ROAD_COLOR[r.c]);
+  }
+  // streetcar tracks are set into the road: two steel rails per track
+  B.cur = SURF.PAINT;
+  for (const l of data.l) if (l[0] === 2) {
+    const p = decode(l, 1, ox, oz);
+    ribbon(B, p, 0.1, 0, [128, 126, 124], 0.72);
+    ribbon(B, p, 0.1, 0, [128, 126, 124], -0.72);
+  }
   const lodCount = B.idx.length;
   for (const r of roads) {
     const w = ROAD_WIDTH[r.c];
@@ -256,23 +279,31 @@ self.onmessage = async (ev: MessageEvent<{ key: string; url: string }>) => {
     const text = await res.text();
     const data = JSON.parse(text) as ChunkData;
     const edges: number[] = [];
-    const b = buildBuildings(data, ox, oz, edges);
+    const rings: number[][] = [];
+    const b = buildBuildings(data, ox, oz, edges, rings);
     const f = buildFlat(data, ox, oz);
     const grid = collisionGrid(edges);
     const water = waterMask(f.waterPolys, f.roads, ox, oz);
+    const props = placeProps({
+      ox, oz, buildings: rings, roads: f.roads, water,
+      greens: data.g.map((g) => ({ kind: g[0] as number, rings: (g.slice(1) as number[][]).map((r) => decode(r, 0, ox, oz)) })),
+      trees: data.t ?? [], lamps: data.k ?? [], signals: data.s ?? [],
+    }, 4000);
     const roads = f.roads.filter((r) => r.c !== 8).map((r) => ({ c: r.c, p: new Float32Array(r.p) }));
+    const trams = data.l.filter((l) => l[0] === 2).map((l) => new Float32Array(decode(l, 1, ox, oz)));
     const out: BuiltChunk = {
       key, ok: true, bytes: text.length,
       buildings: b.geom, buildingsLodCount: b.lodCount,
       flat: f.geom, flatLodCount: f.lodCount,
       cellKeys: grid.keys, cellStarts: grid.starts, cellEdges: grid.edges,
-      water, roads,
+      water, roads, props, trams,
     };
     const transfer: Transferable[] = [
       out.buildings.position.buffer, out.buildings.normal!.buffer, out.buildings.color.buffer, out.buildings.index.buffer,
       out.buildings.uv!.buffer, out.buildings.style!.buffer,
-      out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer,
-      grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer),
+      out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer, out.flat.style!.buffer,
+      props.trees.buffer, props.lamps.buffer, props.signals.buffer,
+      grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer), ...trams.map((t) => t.buffer),
     ];
     (self as unknown as Worker).postMessage(out, transfer);
   } catch (err) {

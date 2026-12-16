@@ -2,17 +2,25 @@
 // sky reflections in glass, and windows that light up at night.
 import * as THREE from 'three';
 import { createFacadeAtlas, FACADE_BAYS } from './facades';
+import { textures, WALL_SIZE, WALL_MEAN, ATLAS_GLSL } from './materials';
 
 export const buildingUniforms = {
   uNight: { value: 0 },
+  uTime: { value: 0 },
   uSky: { value: new THREE.Color(0.7, 0.8, 0.9) },
   uFacade: { value: null as THREE.Texture | null },
   uBays: { value: FACADE_BAYS.map(([w, h]) => new THREE.Vector2(w, h)) },
+  uWalls: { value: null as THREE.Texture | null },
+  uWallsN: { value: null as THREE.Texture | null },
+  uWallSize: { value: WALL_SIZE },
+  uWallMean: { value: WALL_MEAN.map(([r, g, b]) => new THREE.Vector3(r, g, b)) },
 };
 
 export const buildingMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
 buildingMaterial.onBeforeCompile = (shader) => {
   if (!buildingUniforms.uFacade.value) buildingUniforms.uFacade.value = createFacadeAtlas();
+  buildingUniforms.uWalls.value = textures.walls;
+  buildingUniforms.uWallsN.value = textures.wallsN;
   Object.assign(shader.uniforms, buildingUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
@@ -34,11 +42,31 @@ varying float vStyle;
 varying vec3 vWPos;
 varying vec3 vWNor;
 uniform float uNight;
+uniform float uTime;
 uniform vec3 uSky;
 uniform sampler2D uFacade;
 uniform vec2 uBays[8];
+uniform sampler2D uWalls;
+uniform sampler2D uWallsN;
+uniform float uWallSize[8];
+uniform vec3 uWallMean[8];
+vec3 bumpN = vec3(0.0);
 float winMask = 0.0; float winRnd = 0.0; float farFade = 0.0; float shopLit = 0.0; vec3 glassGlow = vec3(0.0);
-float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
+float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+${ATLAS_GLSL}
+// a photo material, re-tinted towards the building's own colour
+vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, vec3 B) {
+  vec2 uv = uvM / uWallSize[int(cell)];
+  vec3 c = atlasCell(uWalls, vec2(4.0, 2.0), cell, uv).rgb;
+  vec3 n = unpackN(atlasCell(uWallsN, vec2(4.0, 2.0), cell, uv));
+  bumpN = normalize(T * n.x * 0.9 + B * n.y * 0.9 + N * n.z);
+  // concrete and stucco photos are warm-tinted: keep their texture, take the colour from the building
+  if (cell == 4.0 || cell == 5.0) {
+    float ml = dot(uWallMean[int(cell)], vec3(0.3, 0.55, 0.15));
+    return vec3(dot(c, vec3(0.3, 0.55, 0.15)) / ml) * mix(vec3(ml), tint, tintAmt);
+  }
+  return c * mix(vec3(1.0), clamp(tint / max(uWallMean[int(cell)], vec3(0.02)), 0.3, 3.0), tintAmt);
+}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
 {
   float st = floor(vStyle + 0.5);
@@ -57,39 +85,89 @@ float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453)
     float g = mix(tex.g, 0.35, far);
     float red = mix(tex.r, 0.62, far);
     winRnd = h21(floor(cu) + floor(vWNor.xz * 5.0 + 0.5) * 17.0 + floor(vWPos.y / 400.0));
-    vec3 wallC = diffuseColor.rgb * (0.5 + 0.75 * red);
+    // which photo material: by style, with variety from the building's colour
+    vec3 vc = diffuseColor.rgb;
+    float lum = dot(vc, vec3(0.3, 0.55, 0.15));
+    float redness = vc.r / max(vc.g, 0.01);
+    float cell = 4.0; float tintAmt = 0.85;
+    if (s == 2.0) { cell = redness > 1.6 ? 0.0 : 2.0; tintAmt = 0.45; }
+    else if (s == 3.0) { cell = lum > 0.42 ? 5.0 : (redness > 1.5 ? 0.0 : 1.0); tintAmt = lum > 0.42 ? 0.9 : 0.4; }
+    else if (s == 4.0) { cell = redness > 1.5 ? 2.0 : 4.0; }
+    else if (s == 5.0) { cell = 3.0; tintAmt = 0.5; }
+    else if (s == 7.0) { tintAmt = 0.15; vc = vec3(0.12); }
+    vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), vWNor));
+    vec3 wallC = photoWall(cell, vFuv, vc, tintAmt, vWNor, T, vec3(0.0, 1.0, 0.0));
+    // window frames / trim from the layout texture
+    wallC = mix(wallC, vec3(0.62, 0.62, 0.6) * (0.6 + 0.4 * lum), step(0.88, red) * (1.0 - far) * 0.8);
     vec3 V = normalize(cameraPosition - vWPos);
     float fres = pow(1.0 - clamp(dot(V, vWNor), 0.0, 1.0), 3.0);
-    vec3 interior = mix(vec3(0.03, 0.045, 0.06), vec3(0.12, 0.11, 0.1), step(0.7, winRnd));
+    vec3 interior = mix(vec3(0.015, 0.022, 0.03), vec3(0.09, 0.08, 0.07), step(0.75, winRnd));
+    // blinds pulled part-way down in some windows
+    interior = mix(interior, vec3(0.32, 0.3, 0.27), step(0.6, h21(floor(cu) + 9.0)) * step(1.0 - fract(cu.y) * 1.6, h21(floor(cu) + 4.0) * 0.6) * (1.0 - far));
     // what the glass reflects: sky when the reflection points up, the street/city otherwise
     vec3 R = reflect(-V, vWNor);
-    vec3 env = mix(vec3(0.09, 0.095, 0.1), uSky, smoothstep(-0.02, 0.35, R.y));
-    vec3 refl = env * (0.12 + 0.5 * fres) * (1.0 - uNight * 0.85);
+    vec3 env = mix(vec3(0.05, 0.055, 0.06), uSky * vec3(0.8, 0.9, 1.05), smoothstep(-0.02, 0.35, R.y));
+    // every pane is a little different (angle, blinds, tint)
+    float pane = h21(floor(cu) * 1.7 + 3.1);
+    vec3 refl = env * (0.06 + 0.55 * fres) * (0.55 + 0.7 * pane) * (1.0 - uNight * 0.85);
     vec3 glass = interior;
     if (st == 0.0 || st == 6.0) glass = mix(glass, diffuseColor.rgb * 0.35, 0.5);
     diffuseColor.rgb = mix(wallC, glass, g);
     glassGlow = refl * g;
     winMask = g * step(0.5, tex.g + far);
+    bumpN = normalize(mix(bumpN, vWNor, g));
     shopLit = s == 7.0 ? 1.0 : 0.0;
     farFade = far;
+  } else if (st >= 246.5 && st < 251.5) {
+    // landmark materials without windows: 247 concrete (lit in colour at night), 248 concrete,
+    // 249 stone, 250 red brick, 251 copper roof (green patina)
+    vec3 T = abs(vWNor.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), vWNor));
+    vec3 B = abs(vWNor.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec2 uvM = abs(vWNor.y) > 0.9 ? vWPos.xz : vFuv;
+    if (st == 251.0) {
+      float n = h21(floor(uvM * vec2(1.0, 2.5)));
+      diffuseColor.rgb *= 0.85 + 0.25 * n;
+    } else {
+      float cell = st == 249.0 ? 3.0 : st == 250.0 ? 0.0 : 4.0;
+      diffuseColor.rgb = photoWall(cell, uvM, diffuseColor.rgb, 0.85, vWNor, T, B);
+    }
+    if (st == 247.0) {
+      // the CN Tower's coloured night lighting, slowly cycling up the shaft
+      float h = fract(uTime * 0.03 + vWPos.y * 0.002);
+      vec3 hue = clamp(abs(fract(h + vec3(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+      glassGlow = hue * uNight * 0.55;
+    }
+  } else if (st == 252.0) {
+    // mirror glass (Royal Bank Plaza gold): mostly reflection, tinted by the glass colour
+    vec3 V = normalize(cameraPosition - vWPos);
+    vec3 R = reflect(-V, vWNor);
+    float fres = pow(1.0 - clamp(dot(V, vWNor), 0.0, 1.0), 2.0);
+    vec3 env = mix(vec3(0.12, 0.11, 0.1), uSky, smoothstep(-0.1, 0.4, R.y));
+    float band = step(0.15, fract(vWPos.y / 3.6)); // floor lines
+    glassGlow = env * diffuseColor.rgb * (0.9 + 1.4 * fres) * (0.8 + 0.2 * band) * (1.0 - uNight * 0.7);
+    diffuseColor.rgb *= 0.18;
+    winMask = 1.0 - band; winRnd = h21(floor(vec2(vFuv.x / 2.0, vWPos.y / 3.6)));
   } else if (st < 253.5) {
     // plain (hand-made landmarks)
   } else if (st < 254.5) {
     // flat roof: gravel and patches
-    float n = h21(floor(vWPos.xz * 0.9)) * 0.6 + h21(floor(vWPos.xz * 0.15)) * 0.4;
-    diffuseColor.rgb *= 0.8 + 0.3 * n;
+    float n = h21(floor(vWPos.xz * 0.15));
+    diffuseColor.rgb = photoWall(7.0, vWPos.xz, diffuseColor.rgb, 0.7, vWNor, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)) * (0.85 + 0.25 * n);
   } else {
-    // shingles: rows down the slope
-    float rowLine = step(0.18, fract(vWPos.y * 4.0));
-    diffuseColor.rgb *= (0.78 + 0.2 * rowLine) * (0.9 + 0.2 * h21(floor(vWPos.xz * 3.0)));
+    // shingles / slate: rows run along the eave, so map the photo along the slope
+    vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), vWNor + vec3(0.0, 0.0, 1e-4)));
+    vec3 B = normalize(cross(vWNor, T));
+    diffuseColor.rgb = photoWall(6.0, vec2(dot(vWPos, T), dot(vWPos, B)), diffuseColor.rgb, 0.8, vWNor, T, B);
   }
 }`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (bumpN != vec3(0.0)) normal = normalize((viewMatrix * vec4(bumpN, 0.0)).xyz);`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
   totalEmissiveRadiance += glassGlow;
   // about a quarter of office/condo windows lit, warm and dim (bright white panes look fake and bloom out)
   float on = step(shopLit > 0.5 ? 0.15 : 0.72, winRnd) * winMask * uNight * (1.0 - 0.6 * farFade);
   vec3 warm = mix(vec3(1.0, 0.62, 0.3), vec3(0.9, 0.78, 0.6), fract(winRnd * 7.3));
-  totalEmissiveRadiance += warm * on * (shopLit > 0.5 ? 0.8 : 0.18 + 0.27 * fract(winRnd * 3.1));
+  totalEmissiveRadiance += warm * on * (shopLit > 0.5 ? 0.16 : 0.16 + 0.22 * fract(winRnd * 3.1));
 }`);
 };

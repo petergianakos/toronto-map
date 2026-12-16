@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { project } from './world/projection';
 import { ChunkStreamer, type MapIndex } from './world/streaming';
 import { createGround } from './world/terrain';
-import { createLandmarks } from './world/landmarks';
+import { createLandmarks, updateLandmarks } from './world/landmarks';
 import { buildingUniforms } from './world/buildings';
 import { Car } from './player/car';
 import { ChaseCamera } from './player/camera';
@@ -15,6 +15,9 @@ import { Hud, placeAt } from './ui/hud';
 import { MapRenderer, Minimap, FullMap } from './ui/minimap';
 import { createTouchControls, isTouchDevice } from './ui/touch';
 import { Settings, type Mode } from './ui/settings';
+import { loadTextures } from './world/materials';
+import { Props } from './world/props';
+import { Traffic } from './world/traffic';
 import { Photoreal, getStoredToken, tileTint } from './world/photoreal';
 import { LEVELS } from './fx/quality';
 
@@ -41,6 +44,7 @@ async function boot() {
   const app = document.getElementById('app')!;
   const quality = new Quality();
   const renderer = new THREE.WebGLRenderer({ antialias: quality.level >= 2, powerPreference: 'high-performance' });
+  loadTextures(renderer);
   renderer.domElement.className = 'view';
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -54,6 +58,8 @@ async function boot() {
   const landmarks = createLandmarks(scene);
 
   const streamer = new ChunkStreamer(scene, index, BASE);
+  const props = new Props(scene, streamer);
+  const traffic = new Traffic(scene, streamer);
   const car = new Car(scene);
   const chase = new ChaseCamera(camera, renderer.domElement);
   const post = new Post(renderer, scene, camera);
@@ -118,6 +124,8 @@ async function boot() {
     if (real) { if (sky.hours < 8 || sky.hours > 18.5) sky.hours = 13; sky.speed = 0.1; }
     else if (sky.speed < 1) sky.speed = 1;
     streamer.setVisible(!real);
+    props.visible = !real;
+    traffic.visible = !real;
     ground.mesh.visible = !real;
     landmarks.visible = !real;
     car.ground = real && photo ? (x, z, f) => photo!.groundAt(x, z, f) : undefined;
@@ -157,7 +165,10 @@ async function boot() {
     camera.far = sky.fog.far + 150;
     camera.updateProjectionMatrix();
     post.enabled = q.bloom && !real;
+    sky.setShadows(renderer, real ? 0 : q.shadows, q.shadows >= 2048 ? 160 : 110);
+    scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
     streamer.radius = q.radius;
+    props.setLevel(LEVELS.indexOf(q));
     streamer.lodFrom = q.radius >= 2 ? 2 : 9;
     resize();
     streamer.update(car.pos.x, car.pos.y, true);
@@ -236,6 +247,25 @@ async function boot() {
       }
     }
     sky.update(dt, camera, focus);
+    if (landmarks.visible) updateLandmarks(performance.now() / 1000, sky.night);
+    sky.updateEnv(renderer);
+    if (mode !== 'real') {
+      props.update(fx, fz, sky.night, performance.now() / 1000);
+      traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level);
+      // bumping into traffic
+      const hit = traffic.collide(car.pos.x, car.pos.y, 1.9);
+      if (hit) {
+        car.pos.x += hit.nx * hit.depth;
+        car.pos.y += hit.nz * hit.depth;
+        const into = car.vel.x * hit.nx + car.vel.y * hit.nz;
+        if (into < 0) {
+          car.vel.x -= hit.nx * into * 1.3;
+          car.vel.y -= hit.nz * into * 1.3;
+          car.vel.multiplyScalar(0.7);
+          chase.shake = Math.min(0.8, -into * 0.05);
+        }
+      }
+    }
     buildingUniforms.uSky.value.copy(sky.fog.color);
     post.render(sky.night);
     hud.update(car.speed, sky.clock, fps);
@@ -247,7 +277,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, camera, renderer, scene, quality, teleport, project, setMode, get photo() { return photo; } };
+  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, setMode, get photo() { return photo; } };
 }
 
 boot();

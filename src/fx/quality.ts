@@ -8,12 +8,13 @@ export interface QualityLevel {
   fogNear: number;
   fogFar: number;
   bloom: boolean;
+  shadows: number; // sun shadow map size (0 = off)
 }
 
 export const LEVELS: QualityLevel[] = [
-  { name: 'low', dpr: 0.75, radius: 1, fogNear: 180, fogFar: 520, bloom: false },
-  { name: 'medium', dpr: 1, radius: 1, fogNear: 260, fogFar: 700, bloom: false },
-  { name: 'high', dpr: 1.5, radius: 2, fogNear: 350, fogFar: 1000, bloom: true },
+  { name: 'low', dpr: 0.75, radius: 1, fogNear: 180, fogFar: 520, bloom: false, shadows: 0 },
+  { name: 'medium', dpr: 1, radius: 1, fogNear: 260, fogFar: 700, bloom: false, shadows: 1024 },
+  { name: 'high', dpr: 1.5, radius: 2, fogNear: 350, fogFar: 1000, bloom: true, shadows: 2048 },
 ];
 
 export class Quality {

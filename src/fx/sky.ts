@@ -31,8 +31,36 @@ export class Sky {
     uNight: { value: 0 },
   };
   night = 0;
+  // a tiny copy of the sky (and a grey city below the horizon) for glossy reflections on the car
+  private envScene = new THREE.Scene();
+  private envMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true });
+  private envSphere: THREE.Mesh;
+  private pmrem: THREE.PMREMGenerator | null = null;
+  private envTarget: THREE.WebGLRenderTarget | null = null;
+  private envTimer = 0;
 
-  constructor(scene: THREE.Scene) {
+  /** Sun shadows around the player: size = shadow map resolution (0 = off), range = half-width in metres. */
+  setShadows(renderer: THREE.WebGLRenderer, size: number, range: number) {
+    renderer.shadowMap.enabled = size > 0;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sun.castShadow = size > 0;
+    if (!size) return;
+    const s = this.sun.shadow;
+    if (s.mapSize.x !== size) { s.mapSize.set(size, size); s.map?.dispose(); s.map = null; }
+    const c = s.camera as THREE.OrthographicCamera;
+    c.left = c.bottom = -range; c.right = c.top = range;
+    c.near = 10; c.far = 1400;
+    c.updateProjectionMatrix();
+    s.bias = -0.0004;
+    s.normalBias = 0.6;
+    s.radius = 3;
+  }
+
+  constructor(private scene: THREE.Scene) {
+    const sg = new THREE.SphereGeometry(10, 24, 12);
+    sg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(sg.attributes.position.count * 3), 3));
+    this.envSphere = new THREE.Mesh(sg, this.envMat);
+    this.envScene.add(this.envSphere);
     this.fog = new THREE.Fog(0xbfe0ff, 350, 1000);
     scene.fog = this.fog;
     scene.add(this.sun, this.sun.target, this.hemi);
@@ -84,8 +112,12 @@ export class Sky {
     const elev = Math.sin(a);
     const dir = new THREE.Vector3(Math.cos(a), Math.max(elev, 0.15) * 1.2, 0.5).normalize();
     if (elev < 0) dir.set(0.3, 0.8, 0.4).normalize(); // moonlight from overhead
-    this.sun.position.copy(focus).addScaledVector(dir, 500);
-    this.sun.target.position.copy(focus);
+    // the shadow box follows the player, snapped to whole shadow-map texels so edges don't crawl
+    const sc = this.sun.shadow.camera as THREE.OrthographicCamera;
+    const texel = (sc.right - sc.left) / this.sun.shadow.mapSize.x;
+    const f = new THREE.Vector3(Math.round(focus.x / texel) * texel, focus.y, Math.round(focus.z / texel) * texel);
+    this.sun.position.copy(f).addScaledVector(dir, 600);
+    this.sun.target.position.copy(f);
     this.sun.color.copy(k.sun);
     this.sun.intensity = k.sunI;
     this.hemi.intensity = k.amb * 1.35;
@@ -97,8 +129,29 @@ export class Sky {
     this.night = 1 - THREE.MathUtils.smoothstep(elev, -0.12, 0.12);
     this.uniforms.uNight.value = this.night;
     buildingUniforms.uNight.value = this.night;
+    buildingUniforms.uTime.value = performance.now() / 1000;
     this.fog.color.copy(k.hor).lerp(k.top, 0.25);
     this.dome.position.copy(camera.position);
+    this.envTimer -= dt;
+  }
+
+  /** Re-render the reflection environment every few seconds (cheap: a 24x12 sphere into a small cube map). */
+  updateEnv(renderer: THREE.WebGLRenderer) {
+    if (this.envTimer > 0 && this.envTarget) return;
+    this.envTimer = 3;
+    const k = this.sample(this.hours);
+    const top = k.top, hor = k.hor, ground = new THREE.Color(0.06, 0.06, 0.065).lerp(k.hor, 0.15);
+    const p = this.envSphere.geometry.attributes.position, c = this.envSphere.geometry.attributes.color;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i) / 10;
+      const col = y >= 0 ? hor.clone().lerp(top, Math.pow(y, 0.55)) : hor.clone().lerp(ground, Math.min(1, -y * 6));
+      c.setXYZ(i, col.r, col.g, col.b);
+    }
+    c.needsUpdate = true;
+    this.pmrem ??= new THREE.PMREMGenerator(renderer);
+    this.envTarget?.dispose();
+    this.envTarget = this.pmrem.fromScene(this.envScene, 0.02);
+    this.scene.environment = this.envTarget.texture;
   }
 
   get clock() {

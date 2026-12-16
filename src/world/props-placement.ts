@@ -136,27 +136,52 @@ export function placeProps(inp: PropInput, maxTrees: number) {
     return { d: Math.sqrt(best), ang, w, px, pz };
   };
   const lamps: number[] = [];
+  const taken = new Set<number>(); // 12 m grid: one lamp per cell
+  const takeCell = (x: number, z: number) => {
+    const k = Math.floor(x / 12) * 100003 + Math.floor(z / 12);
+    if (taken.has(k)) return false;
+    taken.add(k);
+    return true;
+  };
   for (let i = 0; i + 1 < inp.lamps.length; i += 2) {
     const x = ox + inp.lamps[i] / 10, z = oz + inp.lamps[i + 1] / 10;
     const n = nearestRoad(x, z);
+    if (n.d > 25 || !takeCell(x, z)) continue;
     lamps.push(x, z, Math.atan2(n.px - x, n.pz - z));
   }
-  if (inp.lamps.length < 8) {
-    for (const r of inp.roads) {
-      if (r.c > 5 || r.c === 0) continue;
-      const off = ROAD_WIDTH[r.c] / 2 + 0.9;
-      let side = 1;
-      for (let i = 0; i + 3 < r.p.length; i += 2) {
-        const dx = r.p[i + 2] - r.p[i], dz = r.p[i + 3] - r.p[i + 1];
-        const len = Math.hypot(dx, dz);
-        if (len < 1) continue;
-        const nx = -dz / len, nz = dx / len;
-        for (let s = 10; s < len; s += r.c <= 2 ? 30 : 38) {
-          side = -side;
-          const x = r.p[i] + (dx * s) / len + nx * off * side, z = r.p[i + 1] + (dz * s) / len + nz * off * side;
-          if (cellAt(x, z) === 1 || cellAt(x, z) === 3) continue;
-          lamps.push(x, z, Math.atan2(-nx * side, -nz * side));
-        }
+  // Toronto streets are lit along both sides; OSM only maps some of the poles, so fill in the rest
+  for (const r of inp.roads) {
+    if (r.c > 5 || r.c === 0) continue;
+    const off = ROAD_WIDTH[r.c] / 2 + 0.9;
+    let side = 1;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const dx = r.p[i + 2] - r.p[i], dz = r.p[i + 3] - r.p[i + 1];
+      const len = Math.hypot(dx, dz);
+      if (len < 1) continue;
+      const nx = -dz / len, nz = dx / len;
+      for (let s = 10; s < len; s += r.c <= 3 ? 28 : 36) {
+        side = -side;
+        const x = r.p[i] + (dx * s) / len + nx * off * side, z = r.p[i + 1] + (dz * s) / len + nz * off * side;
+        const cell = cellAt(x, z);
+        if (cell === 1 || cell === 3 || cell === 255) continue;
+        if (!takeCell(x, z)) continue;
+        lamps.push(x, z, Math.atan2(-nx * side, -nz * side));
+      }
+    }
+  }
+  // street trees on the sidewalks of main streets too (fewer than on residential streets)
+  for (const r of inp.roads) {
+    if (r.c < 2 || r.c > 4) continue;
+    const off = ROAD_WIDTH[r.c] / 2 + 1.9;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const dx = r.p[i + 2] - r.p[i], dz = r.p[i + 3] - r.p[i + 1];
+      const len = Math.hypot(dx, dz);
+      if (len < 1) continue;
+      const nx = -dz / len, nz = dx / len;
+      for (let s = 7; s < len; s += 13) for (const side of [-1, 1]) {
+        const x = r.p[i] + (dx * s) / len + nx * off * side, z = r.p[i + 1] + (dz * s) / len + nz * off * side;
+        if (hash(x * 1.3, z) < 0.55) continue;
+        if (cellAt(x, z) !== 1 && cellAt(x + nx * side * 2, z + nz * side * 2) !== 1) addTree(x, z, 0.85);
       }
     }
   }

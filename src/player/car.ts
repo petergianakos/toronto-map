@@ -1,6 +1,6 @@
 // Arcade car: speed-sensitive steering, handbrake drifts, slides along walls.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { buildCarModel, type CarModel } from './car-model';
 import { input } from './input';
 import { resolveCircle, isWater } from '../world/collision';
 
@@ -10,52 +10,6 @@ const BRAKE = 30;
 const REVERSE_MAX = 12;
 const WHEELBASE = 2.7;
 const RADIUS = 1.9;
-
-function colored(g: THREE.BufferGeometry, hex: string) {
-  const geo = g.toNonIndexed();
-  geo.deleteAttribute('uv');
-  const c = new THREE.Color(hex);
-  const n = geo.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return geo;
-}
-
-function buildCarMesh() {
-  const body = '#e2482c', trim = '#1c1f26', glass = '#2a3a4c';
-  const parts: THREE.BufferGeometry[] = [];
-  const add = (g: THREE.BufferGeometry, hex: string, x: number, y: number, z: number) => {
-    g.translate(x, y, z);
-    parts.push(colored(g, hex));
-  };
-  add(new THREE.BoxGeometry(1.9, 0.55, 4.3), body, 0, 0.6, 0);
-  add(new THREE.BoxGeometry(1.95, 0.25, 4.4), trim, 0, 0.35, 0);
-  const cabin = new THREE.BoxGeometry(1.6, 0.55, 2.1);
-  // taper the cabin roof
-  const p = cabin.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * 0.86); p.setZ(i, p.getZ(i) * 0.8); }
-  add(cabin, glass, 0, 1.15, 0.25);
-  add(new THREE.BoxGeometry(1.62, 0.06, 1.5), body, 0, 1.43, 0.3);
-  for (const [x, z] of [[-0.88, -1.35], [0.88, -1.35], [-0.88, 1.4], [0.88, 1.4]]) {
-    const w = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 10);
-    w.rotateZ(Math.PI / 2);
-    add(w, trim, x, 0.36, z);
-  }
-  add(new THREE.BoxGeometry(1.7, 0.1, 0.3), trim, 0, 0.95, 2.0); // spoiler
-  const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  // lights: emissive so they bloom at night
-  const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.5, 1.2) });
-  const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.05, 0.05) });
-  for (const x of [-0.65, 0.65]) {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.05), head);
-    h.position.set(x, 0.7, -2.16);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12, 0.05), tail);
-    t.position.set(x, 0.72, 2.16);
-    mesh.add(h, t);
-  }
-  return { mesh, tail };
-}
 
 export class Car {
   readonly group = new THREE.Group();
@@ -72,20 +26,33 @@ export class Car {
   /** Real mode: returns the ground height under (x, z), searching down from fromY. */
   ground?: (x: number, z: number, fromY: number) => number | null;
   private tailMat: THREE.MeshBasicMaterial;
-  private body: THREE.Mesh;
+  private body: THREE.Group;
+  private model: CarModel;
+  private spin = 0;
   private glow: THREE.Mesh;
 
   constructor(scene: THREE.Scene) {
-    const { mesh, tail } = buildCarMesh();
-    this.body = mesh;
-    this.tailMat = tail;
-    this.group.add(mesh);
+    this.model = buildCarModel();
+    this.body = this.model.body;
+    this.tailMat = this.model.tail;
+    this.group.add(this.model.root);
     // fake headlight pool on the road (cheap, no real light)
+    // soft beam: bright just ahead of the bumper, fading out down the road
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 128;
+    const cx = cv.getContext('2d')!;
+    cx.scale(1, 2); // an ellipse, twice as long as it is wide
+    const g = cx.createRadialGradient(32, 50, 2, 32, 34, 30);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.3)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    cx.fillStyle = g;
+    cx.fillRect(0, 0, 64, 64);
     const pool = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2).scale(3.2, 1, 7),
-      new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.PlaneGeometry(9, 22).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), color: 0xfff0c8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
-    pool.position.set(0, 0.05, -9);
+    pool.position.set(0, 0.05, -13);
     pool.renderOrder = 1.5;
     this.glow = pool;
     this.group.add(pool);
@@ -184,8 +151,12 @@ export class Car {
 
     if (this.ground) this.followGround(dt);
 
-    this.tailMat.color.setRGB(input.throttle < 0 && vf > 0 ? 3 : 1.4, 0.05, 0.05);
-    (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.1;
+    this.tailMat.color.setRGB(input.throttle < 0 && vf > 0 ? 3 : 1.2, 0.04, 0.03);
+    // wheels: front ones turn with the steering, all roll with the road
+    this.spin -= (vf * dt) / 0.35;
+    for (const w of this.model.wheels) w.rotation.x = this.spin;
+    for (const p of this.model.steer) p.rotation.y = -input.steer * 0.45;
+    (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.45;
     this.sync();
   }
 

@@ -52,4 +52,4 @@ NODE_OPTIONS=--max-old-space-size=8192 npm run bake -- full
 Pushing to `main` runs `.github/workflows/deploy.yml`, which builds and publishes to GitHub Pages. One-time setup: repo **Settings → Pages → Source: GitHub Actions**.
 
 ## Credits
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the ODbL. All models, art and code are original.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the ODbL. Surface photo textures (brick, stone, concrete, asphalt, grass, roofs) are from [Poly Haven](https://polyhaven.com), released under CC0. All models, other art and code are original; billboard ads are invented.
