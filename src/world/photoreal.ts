@@ -25,10 +25,11 @@ export class Photoreal {
   private reorient: ReorientationPlugin;
   private anchor = { x: Infinity, z: Infinity };
   private raycaster = new THREE.Raycaster();
+  private maxAniso: number;
   errors = 0;
   loadedModels = 0;
 
-  constructor(scene: THREE.Scene, token: string, private camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer, mobile: boolean) {
+  constructor(scene: THREE.Scene, token: string, private camera: THREE.PerspectiveCamera, private renderer: THREE.WebGLRenderer, mobile: boolean) {
     const tiles = new TilesRenderer();
     tiles.registerPlugin(new CesiumIonAuthPlugin({ apiToken: token, assetId: GOOGLE_3D_TILES_ASSET, autoRefreshToken: true }));
     const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
@@ -36,10 +37,15 @@ export class Photoreal {
     tiles.registerPlugin(new TilesFadePlugin());
     this.reorient = new ReorientationPlugin({ lat: 43.6487 * DEG, lon: -79.3817 * DEG, height: 0, recenter: true });
     tiles.registerPlugin(this.reorient);
-    // detail vs. data: phones ask for coarser tiles and keep a smaller cache
-    tiles.errorTarget = mobile ? 20 : 8;
-    tiles.lruCache.minBytesSize = (mobile ? 0.12 : 0.3) * 1024 ** 3;
-    tiles.lruCache.maxBytesSize = (mobile ? 0.18 : 0.45) * 1024 ** 3;
+    // Detail vs. data. errorTarget is how many pixels of error a tile may show before a sharper one is
+    // fetched: lower = crisper. Phones use a bit more, and a smaller cache, to stay within memory.
+    tiles.errorTarget = mobile ? 10 : 4;
+    tiles.lruCache.minBytesSize = (mobile ? 0.2 : 0.5) * 1024 ** 3;
+    tiles.lruCache.maxBytesSize = (mobile ? 0.3 : 0.8) * 1024 ** 3;
+    // fetch and decode more tiles at once so the sharp ones arrive sooner
+    tiles.downloadQueue.maxJobsPerOrigin = mobile ? 8 : 16;
+    tiles.parseQueue.maxJobs = mobile ? 2 : 4;
+    this.maxAniso = renderer.capabilities.getMaxAnisotropy();
     tiles.setCamera(camera);
     tiles.setResolutionFromRenderer(camera, renderer);
     tiles.addEventListener('load-model', ({ scene: model }) => {
@@ -48,6 +54,9 @@ export class Photoreal {
         const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
         if (!m) return;
         m.fog = true;
+        // streets are seen at a grazing angle: anisotropic filtering keeps road markings and
+        // facades sharp instead of smearing them
+        if (m.map) { m.map.anisotropy = this.maxAniso; m.map.needsUpdate = true; }
         m.onBeforeCompile = (s) => {
           s.uniforms.uTileTint = tileTint;
           s.fragmentShader = s.fragmentShader
@@ -80,6 +89,8 @@ export class Photoreal {
   update(focusX: number, focusZ: number) {
     if (Math.hypot(focusX - this.anchor.x, focusZ - this.anchor.z) > REANCHOR_DIST && this.tiles.root) this.reanchor(focusX, focusZ);
     this.camera.updateMatrixWorld();
+    // keep the tile detail matched to the real screen size (window resizes, quality changes)
+    this.tiles.setResolutionFromRenderer(this.camera, this.renderer);
     this.tiles.update();
   }
 

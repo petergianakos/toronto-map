@@ -108,7 +108,7 @@ async function boot() {
     localStorage.setItem('mode', m);
     const real = m === 'real';
     if (real && !photo) {
-      photo = new Photoreal(scene, token, camera, renderer, mobile || quality.level < 2);
+      photo = new Photoreal(scene, token, camera, renderer, mobile);
       photoStarted = performance.now();
     }
     photo?.setVisible(real);
