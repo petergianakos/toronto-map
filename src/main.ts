@@ -227,7 +227,7 @@ async function boot() {
       if (!Number.isNaN(car.y)) focus.y = car.y;
       // day/night: the scanned city has daylight baked in, so tint it
       const d = 1 - sky.night;
-      tileTint.value.setRGB(0.3, 0.33, 0.45).lerp(new THREE.Color(1, 1, 1).lerp(sky.sun.color, 0.35), d);
+      tileTint.value.setRGB(0.3, 0.33, 0.45).lerp(new THREE.Color(1, 1, 1).lerp(sky.sun.color, 0.12), d);
       if (placeTimer <= dt) hud.setTilesCredit(true, photo.attributions());
       // nothing loaded after a while (bad key, offline…)? fall back
       if (photo.loadedModels === 0 && photo.errors > 0 && performance.now() - photoStarted > 15000) {
