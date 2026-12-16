@@ -82,8 +82,9 @@ async function boot() {
   const toggleMap = () => fullmap.toggle({ x: car.pos.x, z: car.pos.y, heading: car.heading });
   const cycleCam = () => hud.toast(chase.cycle());
   const fastTime = () => {
-    sky.speed = sky.speed === 1 ? 30 : 1;
-    hud.toast(sky.speed === 1 ? 'Normal time' : 'Fast time ⏩');
+    const normal = mode === 'real' ? 0.1 : 1;
+    sky.speed = sky.speed === normal ? 30 : normal;
+    hud.toast(sky.speed === normal ? 'Normal time' : 'Fast time ⏩');
   };
   onKey('KeyC', cycleCam);
   onKey('KeyM', toggleMap);
@@ -113,6 +114,9 @@ async function boot() {
     }
     photo?.setVisible(real);
     chase.real = real;
+    // the real city is made from daytime photos: keep it in daylight, with a slow clock (N still speeds it up)
+    if (real) { if (sky.hours < 8 || sky.hours > 18.5) sky.hours = 13; sky.speed = 0.1; }
+    else if (sky.speed < 1) sky.speed = 1;
     streamer.setVisible(!real);
     ground.mesh.visible = !real;
     landmarks.visible = !real;
@@ -144,14 +148,15 @@ async function boot() {
   onKey('KeyG', () => setMode(mode === 'real' ? 'game' : 'real'));
 
   const applyQuality = (q: QualityLevel) => {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
-    // the real city looks best with a long view; the hand-built one hides its edge in fog
-    const realFar = mode === 'real' ? (q.radius >= 2 ? 3 : 2) : 1;
-    sky.fog.near = q.fogNear * realFar;
-    sky.fog.far = q.fogFar * realFar;
+    const real = mode === 'real';
+    // Real Toronto is heavy to draw: on sharp (Retina) screens draw at most ~1.25x, and skip the glow effects
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, real ? Math.min(q.dpr, 1.25) : q.dpr));
+    // the real city looks best with a long, clear view; the hand-built one hides its edge in fog
+    sky.fog.near = real ? 1500 : q.fogNear;
+    sky.fog.far = real ? 6000 : q.fogFar;
     camera.far = sky.fog.far + 150;
     camera.updateProjectionMatrix();
-    post.enabled = q.bloom;
+    post.enabled = q.bloom && !real;
     streamer.radius = q.radius;
     streamer.lodFrom = q.radius >= 2 ? 2 : 9;
     resize();
@@ -222,7 +227,7 @@ async function boot() {
       if (!Number.isNaN(car.y)) focus.y = car.y;
       // day/night: the scanned city has daylight baked in, so tint it
       const d = 1 - sky.night;
-      tileTint.value.setRGB(0.14, 0.16, 0.26).lerp(new THREE.Color(1, 1, 1).lerp(sky.sun.color, 0.35), d);
+      tileTint.value.setRGB(0.3, 0.33, 0.45).lerp(new THREE.Color(1, 1, 1).lerp(sky.sun.color, 0.35), d);
       if (placeTimer <= dt) hud.setTilesCredit(true, photo.attributions());
       // nothing loaded after a while (bad key, offline…)? fall back
       if (photo.loadedModels === 0 && photo.errors > 0 && performance.now() - photoStarted > 15000) {

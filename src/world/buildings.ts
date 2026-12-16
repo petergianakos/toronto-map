@@ -37,7 +37,7 @@ uniform float uNight;
 uniform vec3 uSky;
 uniform sampler2D uFacade;
 uniform vec2 uBays[8];
-float winMask = 0.0; float winRnd = 0.0; float shopLit = 0.0; vec3 glassGlow = vec3(0.0);
+float winMask = 0.0; float winRnd = 0.0; float farFade = 0.0; float shopLit = 0.0; vec3 glassGlow = vec3(0.0);
 float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
 {
@@ -71,6 +71,7 @@ float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453)
     glassGlow = refl * g;
     winMask = g * step(0.5, tex.g + far);
     shopLit = s == 7.0 ? 1.0 : 0.0;
+    farFade = far;
   } else if (st < 253.5) {
     // plain (hand-made landmarks)
   } else if (st < 254.5) {
@@ -86,8 +87,9 @@ float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
   totalEmissiveRadiance += glassGlow;
-  float on = step(shopLit > 0.5 ? 0.15 : 0.55, winRnd) * winMask * uNight;
-  vec3 warm = mix(vec3(1.0, 0.7, 0.36), vec3(0.95, 0.92, 0.85), fract(winRnd * 7.3));
-  totalEmissiveRadiance += warm * on * (shopLit > 0.5 ? 1.3 : 0.45 + 0.55 * fract(winRnd * 3.1));
+  // about a quarter of office/condo windows lit, warm and dim (bright white panes look fake and bloom out)
+  float on = step(shopLit > 0.5 ? 0.15 : 0.72, winRnd) * winMask * uNight * (1.0 - 0.6 * farFade);
+  vec3 warm = mix(vec3(1.0, 0.62, 0.3), vec3(0.9, 0.78, 0.6), fract(winRnd * 7.3));
+  totalEmissiveRadiance += warm * on * (shopLit > 0.5 ? 0.8 : 0.18 + 0.27 * fract(winRnd * 3.1));
 }`);
 };
