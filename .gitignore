@@ -139,3 +139,4 @@ dist
 data/raw/
 .vite/
 .DS_Store
+data/tex-src/
