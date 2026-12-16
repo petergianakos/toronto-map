@@ -1,0 +1,27 @@
+{
+  "name": "toronto-map",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A drivable low-poly Toronto in the browser, built from OpenStreetMap data.",
+  "scripts": {
+    "fetch": "tsx scripts/fetch-osm.ts",
+    "bake": "tsx scripts/bake.ts",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "earcut": "^3.2.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/earcut": "^3.0.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4"
+  }
+}

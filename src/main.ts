@@ -1,0 +1,156 @@
+import './style.css';
+import * as THREE from 'three';
+import { project } from './world/projection';
+import { ChunkStreamer, type MapIndex } from './world/streaming';
+import { createGround } from './world/terrain';
+import { createLandmarks } from './world/landmarks';
+import { Car } from './player/car';
+import { ChaseCamera } from './player/camera';
+import { input, onKey, updateInput } from './player/input';
+import { Sky } from './fx/sky';
+import { Post } from './fx/post';
+import { Quality, type QualityLevel } from './fx/quality';
+import { Hud, placeAt } from './ui/hud';
+import { MapRenderer, Minimap, FullMap } from './ui/minimap';
+import { createTouchControls, isTouchDevice } from './ui/touch';
+
+const BASE = import.meta.env.BASE_URL;
+const loader = document.getElementById('loader')!;
+const loaderFill = loader.querySelector('.fill') as HTMLElement;
+const loaderStatus = loader.querySelector('.status') as HTMLElement;
+
+// Start at Yonge & Front, pointing up Yonge St (the grid is turned ~17° from north).
+const START = { lat: 43.64705, lon: -79.37745, heading: THREE.MathUtils.degToRad(-17) };
+
+async function boot() {
+  let index: MapIndex;
+  try {
+    const res = await fetch(`${BASE}index.json`);
+    if (!res.ok) throw new Error(String(res.status));
+    index = await res.json();
+  } catch {
+    loaderStatus.innerHTML = 'Map data is missing.<br>Run <code>npm run fetch</code> then <code>npm run bake</code>.';
+    return;
+  }
+  loaderFill.style.width = '10%';
+
+  const app = document.getElementById('app')!;
+  const quality = new Quality();
+  const renderer = new THREE.WebGLRenderer({ antialias: quality.level >= 2, powerPreference: 'high-performance' });
+  renderer.domElement.className = 'view';
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  app.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 1200);
+  const sky = new Sky(scene);
+  const ground = createGround();
+  scene.add(ground.mesh);
+  createLandmarks(scene);
+
+  const streamer = new ChunkStreamer(scene, index, BASE);
+  const car = new Car(scene);
+  const chase = new ChaseCamera(camera, renderer.domElement);
+  const post = new Post(renderer, scene, camera);
+  const hud = new Hud(document.body);
+  const mapRenderer = new MapRenderer(index, streamer);
+  const minimap = new Minimap(mapRenderer, document.body);
+
+  const [sx, sz] = project(START.lat, START.lon);
+  car.place(sx, sz, START.heading);
+
+  const teleport = (x: number, z: number) => {
+    const snap = mapRenderer.nearestRoad(x, z);
+    if (snap) car.place(snap.x, snap.z, snap.heading);
+    else car.place(x, z, car.heading);
+    streamer.update(car.pos.x, car.pos.y, true);
+    chase.snap(car);
+  };
+  const fullmap = new FullMap(mapRenderer, document.body, teleport);
+  const toggleMap = () => fullmap.toggle({ x: car.pos.x, z: car.pos.y, heading: car.heading });
+  const cycleCam = () => hud.toast(chase.cycle());
+  const fastTime = () => {
+    sky.speed = sky.speed === 1 ? 30 : 1;
+    hud.toast(sky.speed === 1 ? 'Normal time' : 'Fast time ⏩');
+  };
+  onKey('KeyC', cycleCam);
+  onKey('KeyM', toggleMap);
+  onKey('KeyN', fastTime);
+  onKey('KeyF', () => hud.toast(chase.toggleFree(car) ? 'Free-fly camera (drag to look, Q/E down/up)' : 'Back in the car'));
+  onKey('Escape', () => fullmap.open && fullmap.toggle());
+  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, time: fastTime });
+
+  const applyQuality = (q: QualityLevel) => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
+    sky.fog.near = q.fogNear;
+    sky.fog.far = q.fogFar;
+    camera.far = q.fogFar + 150;
+    camera.updateProjectionMatrix();
+    post.enabled = q.bloom;
+    streamer.radius = q.radius;
+    streamer.lodFrom = q.radius >= 2 ? 2 : 9;
+    resize();
+    streamer.update(car.pos.x, car.pos.y, true);
+  };
+  const resize = () => {
+    const dpr = renderer.getPixelRatio();
+    renderer.setSize(innerWidth, innerHeight, false);
+    post.setSize(innerWidth, innerHeight, dpr);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  };
+  window.addEventListener('resize', resize);
+  quality.onChange = (q) => { applyQuality(q); hud.toast(`Graphics: ${q.name}`); };
+  applyQuality(quality.current);
+
+  // ---- loading screen: wait for the first ring of chunks ----
+  const firstWave = streamer.wanted(car.pos.x, car.pos.y).length || 1;
+  await new Promise<void>((resolve) => {
+    const t0 = performance.now();
+    const check = () => {
+      const done = streamer.loaded.size;
+      loaderFill.style.width = `${10 + (90 * done) / firstWave}%`;
+      loaderStatus.textContent = `Building the city… ${done}/${firstWave}`;
+      if (done >= firstWave || performance.now() - t0 > 20000) resolve();
+      else requestAnimationFrame(check);
+    };
+    check();
+  });
+  loader.classList.add('done');
+  chase.snap(car);
+
+  // ---- main loop ----
+  const clock = new THREE.Clock();
+  let fps = 60;
+  const focus = new THREE.Vector3();
+  let placeTimer = 0;
+  const loop = () => {
+    const raw = clock.getDelta();
+    const dt = Math.min(raw, 1 / 20);
+    fps += (1 / Math.max(raw, 1e-3) - fps) * 0.05;
+    quality.tick(raw);
+    updateInput(dt);
+    if (fullmap.open) { input.throttle = 0; }
+    car.update(dt, sky.night);
+    if (car.bump > 6) chase.shake = Math.min(0.8, car.bump * 0.04);
+    chase.update(car, dt);
+    const fx = chase.free ? camera.position.x : car.pos.x, fz = chase.free ? camera.position.z : car.pos.y;
+    streamer.update(fx, fz);
+    ground.follow(fx, fz);
+    focus.set(fx, 0, fz);
+    sky.update(dt, camera, focus);
+    post.render(sky.night);
+    hud.update(car.speed, sky.clock, fps);
+    minimap.update(performance.now(), fx, fz, chase.free ? 0 : car.heading);
+    placeTimer -= dt;
+    if (placeTimer <= 0) { placeTimer = 1; hud.setPlace(placeAt(index.places, fx, fz)); }
+    requestAnimationFrame(loop);
+  };
+  loop();
+
+  // handles for automated screenshots / debugging
+  (window as any).__game = { car, chase, sky, streamer, camera, renderer, scene, quality, teleport, project };
+}
+
+boot();
