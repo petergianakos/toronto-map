@@ -80,7 +80,7 @@ export class Sky {
     this.hours = (this.hours + (dt * this.speed * 24) / DAY_LENGTH_S) % 24;
     const k = this.sample(this.hours);
     // sun path: rises in the east, high in the south at noon
-    const a = ((this.hours - 6) / 12) * Math.PI;
+    const a = ((this.hours - 6) / 14) * Math.PI;
     const elev = Math.sin(a);
     const dir = new THREE.Vector3(Math.cos(a), Math.max(elev, 0.15) * 1.2, 0.5).normalize();
     if (elev < 0) dir.set(0.3, 0.8, 0.4).normalize(); // moonlight from overhead

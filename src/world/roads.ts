@@ -6,4 +6,5 @@ export const flatMaterial = new THREE.MeshLambertMaterial({
   vertexColors: true,
   depthWrite: false,
   side: THREE.DoubleSide,
+  flatShading: true, // flat layers have no normals; derive 'up' in the shader
 });

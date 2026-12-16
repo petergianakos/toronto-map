@@ -65,11 +65,11 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
 #touch .gas { grid-column: 2; grid-row: 1 / span 2; width: clamp(70px, 17vmin, 100px); height: clamp(120px, 30vmin, 180px); background: rgba(60,160,80,.5); }
 #touch .brake { grid-column: 1; grid-row: 2; width: clamp(64px, 15vmin, 90px); height: clamp(64px, 15vmin, 90px); background: rgba(200,60,50,.5); }
 #touch .drift { grid-column: 1; grid-row: 1; width: clamp(64px, 15vmin, 90px); height: clamp(44px, 10vmin, 60px); }
-#touch .tools { position: absolute; right: max(12px, env(safe-area-inset-right)); top: calc(max(26px, env(safe-area-inset-top)) + clamp(80px, 17vmin, 130px) + 22px);
-  display: flex; flex-direction: column; gap: 8px; }
+#touch .tools { position: absolute; right: calc(max(16px, env(safe-area-inset-right)) + clamp(80px, 17vmin, 130px) + 12px);
+  top: calc(max(26px, env(safe-area-inset-top)) + 12px); display: flex; gap: 8px; }
 #touch .small { width: 54px; height: 40px; border-radius: 12px; }
 @media (orientation: portrait) {
-  #touch .tools { flex-direction: row; top: auto; bottom: calc(max(18px, env(safe-area-inset-bottom)) + clamp(120px, 30vmin, 180px) + 16px); }
+  #touch .tools { right: max(12px, env(safe-area-inset-right)); top: calc(max(26px, env(safe-area-inset-top)) + clamp(80px, 17vmin, 130px) + 24px); }
 }
 
 .fullmap { position: fixed; inset: 0; z-index: 30; background: rgba(8,12,28,.92); padding: max(12px, env(safe-area-inset-top)) 12px 12px; }

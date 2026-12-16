@@ -77,10 +77,10 @@ export class Car {
     this.group.add(mesh);
     // fake headlight pool on the road (cheap, no real light)
     const pool = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2).scale(4, 1, 9),
+      new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2).scale(3.2, 1, 7),
       new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
-    pool.position.set(0, 0.05, -11);
+    pool.position.set(0, 0.05, -9);
     pool.renderOrder = 1.5;
     this.glow = pool;
     this.group.add(pool);
@@ -170,7 +170,7 @@ export class Car {
     }
 
     this.tailMat.color.setRGB(input.throttle < 0 && vf > 0 ? 3 : 1.4, 0.05, 0.05);
-    (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.22;
+    (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.1;
     this.sync();
   }
 

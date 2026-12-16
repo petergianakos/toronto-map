@@ -16,7 +16,7 @@ import { LANDMARKS } from '../src/world/landmark-sites.ts';
 type P = [number, number];
 type Ring = P[];
 
-const RAW = 'data/raw';
+const RAW = process.env.RAW_DIR ?? 'data/raw';
 const area = (process.argv[2] ?? 'downtown') as keyof typeof AREAS;
 if (!AREAS[area]) throw new Error(`Unknown area ${area}`);
 

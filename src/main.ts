@@ -59,6 +59,12 @@ async function boot() {
 
   const [sx, sz] = project(START.lat, START.lon);
   car.place(sx, sz, START.heading);
+  const startRoad = mapRenderer.nearestRoad(sx, sz);
+  if (startRoad && Math.hypot(startRoad.x - sx, startRoad.z - sz) < 60) {
+    // keep pointing up Yonge, whichever way the road segment was drawn
+    const flip = Math.cos(startRoad.heading - START.heading) < 0 ? Math.PI : 0;
+    car.place(startRoad.x, startRoad.z, startRoad.heading + flip);
+  }
 
   const teleport = (x: number, z: number) => {
     const snap = mapRenderer.nearestRoad(x, z);

@@ -29,7 +29,7 @@ export class Post {
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.Camera) {
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.5, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.35, 0.9);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new ShaderPass(GradeShader));
     this.composer.addPass(new OutputPass());
@@ -42,8 +42,8 @@ export class Post {
   }
   render(night: number) {
     if (!this.enabled) { this.renderer.render(this.scene, this.camera); return; }
-    this.bloom.strength = 0.25 + night * 0.75;
-    this.bloom.threshold = 0.95 - night * 0.35;
+    this.bloom.strength = 0.18 + night * 0.32;
+    this.bloom.threshold = 0.92 - night * 0.12;
     this.composer.render();
   }
 }
