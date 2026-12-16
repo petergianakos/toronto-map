@@ -5,6 +5,7 @@ import earcut from 'earcut';
 export const STYLE = { GLASS: 0, OFFICE: 1, BRICK: 2, HOUSE: 3, INDUSTRIAL: 4, STONE: 5, CONDO: 6, FLAT_ROOF: 254, SHINGLE_ROOF: 255 } as const;
 
 type RGB = [number, number, number];
+const hash01 = (x: number, z: number) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
 const hexRGB = (h: number): RGB => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 
 const PALETTES: Record<number, RGB[]> = {
@@ -177,6 +178,34 @@ export function addBuilding(B: BuildingBuilder, rec: number[], ring: number[], e
     const v0 = B.vcount;
     for (let i = 0; i < n; i++) B.v(ring[i * 2], eave, ring[i * 2 + 1], [0, 1, 0], roofCol, ring[i * 2], ring[i * 2 + 1], STYLE.FLAT_ROOF);
     for (let i = 0; i < tri.length; i += 3) B.idx.push(v0 + tri[i], v0 + tri[i + 2], v0 + tri[i + 1]);
+    if (style !== STYLE.HOUSE && h - minH > 5) {
+      // a low parapet wall around the roof edge, and rooftop clutter (AC units, vents)
+      let cx = 0, cz = 0;
+      for (let i = 0; i < n; i++) { cx += ring[i * 2] / n; cz += ring[i * 2 + 1] / n; }
+      const ph = 0.8 + r1 * 0.5, pc: RGB = [wallC[0] * 0.85, wallC[1] * 0.85, wallC[2] * 0.85];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.3) continue;
+        const pts = [[ax, eave, az], [ax, eave + ph, az], [bx, eave + ph, bz], [bx, eave, bz]];
+        const uv = [[0, eave], [0, eave + ph], [len, eave + ph], [len, eave]];
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+        B.face(pts, pc, 248, uv, [cx, eave, cz]);
+        B.face(pts, pc, 248, uv, [mx + (mx - cx) * 3, eave, mz + (mz - cz) * 3]);
+      }
+      if (area > 120) {
+        const bb = obb(ring);
+        const units = Math.min(6, 1 + Math.floor(area / 400));
+        for (let k = 0; k < units; k++) {
+          const a = (hash01(cx + k * 7.1, cz) - 0.5) * bb.L * 1.1, b = (hash01(cz + k * 3.3, cx) - 0.5) * bb.W * 1.1;
+          const ux2 = bb.ux, uz2 = bb.uz, vx2 = -uz2, vz2 = ux2;
+          const x = bb.cx + ux2 * a + vx2 * b, z = bb.cz + uz2 * a + vz2 * b;
+          const big = hash01(x, z) > 0.7;
+          addBox(B, x, z, ux2, uz2, big ? 1.6 : 0.8, big ? 1.1 : 0.6, eave, eave + (big ? 1.6 : 1.0), [172, 172, 168], 248);
+        }
+      }
+    }
     // rooftop box (mechanical penthouse) on taller flat-roofed buildings
     if (h > 25 && area > 300 && style !== STYLE.HOUSE) {
       const bb = obb(ring);
@@ -189,13 +218,13 @@ export function addBuilding(B: BuildingBuilder, rec: number[], ring: number[], e
   return h >= 18 || area > 900;
 }
 
-function addBox(B: BuildingBuilder, cx: number, cz: number, ux: number, uz: number, L: number, W: number, y0: number, y1: number, c: RGB) {
+function addBox(B: BuildingBuilder, cx: number, cz: number, ux: number, uz: number, L: number, W: number, y0: number, y1: number, c: RGB, side: number = STYLE.INDUSTRIAL) {
   const vx = -uz, vz = ux;
   const p = (a: number, b: number, y: number) => [cx + ux * a + vx * b, y, cz + uz * a + vz * b];
   const corners = [[-L, -W], [L, -W], [L, W], [-L, W]];
   for (let i = 0; i < 4; i++) {
     const [a0, b0] = corners[i], [a1, b1] = corners[(i + 1) % 4];
-    B.face([p(a0, b0, y0), p(a0, b0, y1), p(a1, b1, y1), p(a1, b1, y0)], c, STYLE.INDUSTRIAL, [[0, y0], [0, y1], [4, y1], [4, y0]], [cx, (y0 + y1) / 2, cz]);
+    B.face([p(a0, b0, y0), p(a0, b0, y1), p(a1, b1, y1), p(a1, b1, y0)], c, side, [[0, y0], [0, y1], [4, y1], [4, y0]], [cx, (y0 + y1) / 2, cz]);
   }
   B.face([p(-L, -W, y1), p(-L, W, y1), p(L, W, y1), p(L, -W, y1)], c, STYLE.FLAT_ROOF, undefined, [cx, y0, cz]);
 }
