@@ -47,7 +47,7 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
   #hud.touch .rotate-hint { display: flex; gap: 10px; align-items: center; pointer-events: auto; top: 42%; left: 50%; transform: translateX(-50%);
     background: rgba(10,14,30,.8); padding: 10px 14px; border-radius: 14px; font-size: 14px; font-weight: 600; width: max-content; max-width: 86vw; }
   #hud.touch .rotate-hint.dismissed { display: none; }
-  #hud .place { top: calc(max(12px, env(safe-area-inset-top)) + var(--mm) + 34px); }
+  #hud .place { top: calc(max(26px, env(safe-area-inset-top)) + clamp(80px, 17vmin, 130px) + 84px); }
 }
 .rotate-hint button { background: #ffb347; border: 0; border-radius: 8px; padding: 6px 12px; font-weight: 800; color: #222; }
 

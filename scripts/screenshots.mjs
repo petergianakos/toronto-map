@@ -10,6 +10,7 @@ const out = process.argv[3] ?? 'docs/screenshots';
 const shots = [
   { name: 'desktop-day', viewport: { width: 1280, height: 720 }, hours: 15, drive: 3 },
   { name: 'desktop-night', viewport: { width: 1280, height: 720 }, hours: 22, drive: 2, view: 1 },
+  { name: 'desktop-aerial', viewport: { width: 1280, height: 720 }, hours: 16.5, aerial: [250, 170, 900, -760, 170, 480] },
   { name: 'desktop-map', viewport: { width: 1280, height: 720 }, hours: 12, map: true },
   { name: 'iphone-landscape', device: devices['iPhone 13 landscape'], hours: 18.5, drive: 2 },
   { name: 'iphone-portrait', device: devices['iPhone 13'], hours: 13, drive: 1 },
@@ -30,6 +31,20 @@ for (const s of shots) {
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(s.drive * 1000);
     await page.keyboard.up('KeyW');
+  }
+  if (s.aerial) {
+    // free-fly camera, positioned relative to the start point, looking at a target
+    await page.evaluate(([dx, y, dz, tx, ty, tz]) => {
+      const g = window.__game;
+      g.chase.toggleFree(g.car);
+      const x = g.car.pos.x, z = g.car.pos.y;
+      g.camera.position.set(x + dx, y, z + dz);
+      g.camera.lookAt(x + tx, ty, z + tz);
+      g.chase.yaw = g.camera.rotation.y; g.chase.pitch = g.camera.rotation.x;
+      g.camera.rotation.order = 'YXZ';
+      const e = g.camera.rotation.clone().reorder('YXZ'); g.chase.yaw = e.y; g.chase.pitch = e.x;
+    }, s.aerial);
+    await page.waitForTimeout(6000);
   }
   await page.waitForTimeout(1500);
   if (s.map) { await page.keyboard.press('KeyM'); await page.waitForTimeout(500); }

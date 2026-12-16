@@ -354,11 +354,12 @@ const lakeRings: Ring[] = [];
 if (existsSync(`${RAW}/extras.json`)) {
   const ex = JSON.parse(readFileSync(`${RAW}/extras.json`, 'utf8'));
   const coast: P[][] = [];
+  const islandPieces: P[][] = [];
   for (const e of ex.elements) {
     if (e.type === 'node' && e.tags?.name) {
       const [x, z] = project(e.lat, e.lon);
       places.push([e.tags.name, Math.round(x), Math.round(z), e.tags.place === 'suburb' ? 1 : 0]);
-    } else if (e.type === 'way' && e.geometry) coast.push(e.geometry.map(proj));
+    } else if (e.type === 'way' && e.geometry) (e.tags?.role === 'inner' ? islandPieces : coast).push(e.geometry.map(proj));
   }
   // Chain the coastline pieces. OSM coastline has land on the left.
   const key = (p: P) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`;
@@ -377,13 +378,15 @@ if (existsSync(`${RAW}/extras.json`)) {
     }
     chains.push(cur);
   }
-  const islands: Ring[] = [];
+  const islands: Ring[] = assembleRings(islandPieces);
   let main: P[] | null = null;
   for (const c of chains) {
     if (key(c[0]) === key(c[c.length - 1])) islands.push(openRing(c));
     else if (!main || c.length > main.length) main = c;
   }
   if (main) {
+    // Lake-relation pieces have no set direction; make the shore run east -> west.
+    if (main[0][0] < main[main.length - 1][0]) main.reverse();
     // Mainland shore runs east -> west (land on the left = north). Close the lake far to the south.
     const farSouth = project(43.45, -79.4)[1];
     const ring: Ring = [...main, [main[main.length - 1][0], farSouth], [main[0][0], farSouth]];

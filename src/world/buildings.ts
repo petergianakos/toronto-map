@@ -34,6 +34,9 @@ float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453)
   vec2 cell = vec2(u / 3.2, (vWPos.y - 1.0) / 3.4);
   vec2 f = fract(cell);
   winMask = wall * step(0.3, f.x) * step(f.x, 0.7) * step(0.35, f.y) * step(f.y, 0.78) * step(1.0, vWPos.y);
+  // fade the pattern out where windows get smaller than a few pixels (stops shimmering)
+  vec2 fw = fwidth(cell);
+  winMask *= 1.0 - smoothstep(0.12, 0.35, max(fw.x, fw.y));
   winRnd = h21(floor(cell) + floor(vWNor.xz * 7.0) * 13.0);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55 + vec3(0.04, 0.07, 0.11), winMask * 0.35);
 }`,

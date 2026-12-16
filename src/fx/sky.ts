@@ -20,7 +20,7 @@ export class Sky {
   hours = 17.5; // start in the golden hour
   speed = 1;
   readonly sun = new THREE.DirectionalLight(0xffffff, 2);
-  readonly hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6a5a48, 1);
+  readonly hemi = new THREE.HemisphereLight(0xbfd8ff, 0x8a7a66, 1);
   readonly dome: THREE.Mesh;
   readonly fog: THREE.Fog;
   private uniforms = {
@@ -88,7 +88,7 @@ export class Sky {
     this.sun.target.position.copy(focus);
     this.sun.color.copy(k.sun);
     this.sun.intensity = k.sunI;
-    this.hemi.intensity = k.amb;
+    this.hemi.intensity = k.amb * 1.35;
     this.hemi.color.copy(k.top).lerp(new THREE.Color('#ffffff'), 0.5);
     this.uniforms.uTop.value.copy(k.top);
     this.uniforms.uHor.value.copy(k.hor);
