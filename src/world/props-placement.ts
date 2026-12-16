@@ -212,6 +212,42 @@ export function placeProps(inp: PropInput, maxTrees: number) {
       }
     }
   }
+  // ---- street furniture: [x, z, angle (towards the road), kind] ----
+  // kinds: 0 fire hydrant, 1 litter bin, 2 bench, 3 transit shelter
+  const furniture: number[] = [];
+  const clear = (x: number, z: number, r: number) => {
+    for (let i = 0; i < trees.length; i += 4) if ((trees[i] - x) ** 2 + (trees[i + 1] - z) ** 2 < r * r) return false;
+    for (let i = 0; i < lamps.length; i += 3) if ((lamps[i] - x) ** 2 + (lamps[i + 1] - z) ** 2 < r * r) return false;
+    for (let i = 0; i < furniture.length; i += 4) if ((furniture[i] - x) ** 2 + (furniture[i + 1] - z) ** 2 < (r + 1) * (r + 1)) return false;
+    return true;
+  };
+  for (const r of inp.roads) {
+    if (r.c < 1 || r.c > 5) continue;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const dx = r.p[i + 2] - r.p[i], dz = r.p[i + 3] - r.p[i + 1];
+      const len = Math.hypot(dx, dz);
+      if (len < 1) continue;
+      const nx = -dz / len, nz = dx / len;
+      for (let s = 17; s < len - 6; s += r.c === 5 ? 45 : 23) for (const side of [-1, 1]) {
+        const h = hash(r.p[i] + s * 1.7 + side, r.p[i + 1] - s);
+        let kind = -1;
+        if (r.c === 5) kind = h < 0.18 ? 0 : -1;
+        else if (h < 0.07 && r.c <= 3) kind = 3;
+        else if (h < 0.3) kind = 1;
+        else if (h < 0.45) kind = 0;
+        else if (h < 0.55) kind = 2;
+        if (kind < 0) continue;
+        const off = ROAD_WIDTH[r.c] / 2 + (kind === 3 ? 3.0 : kind === 0 ? 0.9 : 2.7);
+        const x = r.p[i] + (dx * s) / len + nx * off * side, z = r.p[i + 1] + (dz * s) / len + nz * off * side;
+        const room = kind === 3 ? 2.2 : 0.9;
+        if (onRoad(x, z, room * 0.6) || cellAt(x, z) !== 0 && cellAt(x, z) !== 2) continue;
+        if (cellAt(x + nx * side * 2, z + nz * side * 2) === 1 && kind === 3) continue;
+        if (!clear(x, z, room)) continue;
+        furniture.push(x, z, Math.atan2(-nx * side, -nz * side), kind);
+      }
+    }
+  }
+
   const signals: number[] = [];
   for (let i = 0; i + 1 < inp.signals.length; i += 2) {
     const x = ox + inp.signals[i] / 10, z = oz + inp.signals[i + 1] / 10;
@@ -229,5 +265,5 @@ export function placeProps(inp: PropInput, maxTrees: number) {
       }
     }
   }
-  return { trees: new Float32Array(trees), lamps: new Float32Array(lamps), signals: new Float32Array(signals) };
+  return { trees: new Float32Array(trees), lamps: new Float32Array(lamps), signals: new Float32Array(signals), furniture: new Float32Array(furniture) };
 }

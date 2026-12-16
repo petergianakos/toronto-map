@@ -367,7 +367,7 @@ self.onmessage = async (ev: MessageEvent<{ key: string; url: string }>) => {
       out.buildings.position.buffer, out.buildings.normal!.buffer, out.buildings.color.buffer, out.buildings.index.buffer,
       out.buildings.uv!.buffer, out.buildings.style!.buffer,
       out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer, out.flat.style!.buffer,
-      props.trees.buffer, props.lamps.buffer, props.signals.buffer,
+      props.trees.buffer, props.lamps.buffer, props.signals.buffer, props.furniture.buffer,
       grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer), ...trams.map((t) => t.buffer),
     ];
     (self as unknown as Worker).postMessage(out, transfer);

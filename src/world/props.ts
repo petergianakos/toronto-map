@@ -98,6 +98,88 @@ function treeGeometry(variant: number) {
   return mergeGeometries(parts.map((g) => g.toNonIndexed()))!;
 }
 
+// ---- street furniture (local +z points towards the road) ----
+const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
+function boxAt(w: number, h: number, d: number, x: number, y: number, z: number, c: THREE.Color) {
+  const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+  g.translate(x, y + h / 2, z);
+  return paint(g, c);
+}
+function cylAt(r0: number, r1: number, h: number, x: number, y: number, z: number, c: THREE.Color, seg = 10) {
+  const g = new THREE.CylinderGeometry(r0, r1, h, seg).toNonIndexed();
+  g.translate(x, y + h / 2, z);
+  return paint(g, c);
+}
+function furnitureGeometry(kind: number) {
+  const parts: THREE.BufferGeometry[] = [];
+  if (kind === 0) {
+    // fire hydrant: red barrel, silver cap and nozzles
+    const red = C(0.42, 0.03, 0.02), steel = C(0.45, 0.45, 0.43);
+    parts.push(cylAt(0.2, 0.22, 0.08, 0, 0, 0, red), cylAt(0.14, 0.15, 0.62, 0, 0.08, 0, red), cylAt(0.17, 0.17, 0.06, 0, 0.66, 0, red));
+    const top = new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed();
+    top.translate(0, 0.72, 0);
+    parts.push(paint(top, steel), cylAt(0.03, 0.03, 0.06, 0, 0.86, 0, steel));
+    for (const a of [0, Math.PI / 2, -Math.PI / 2]) {
+      const n = new THREE.CylinderGeometry(0.06, 0.06, 0.16, 8).toNonIndexed();
+      n.rotateX(Math.PI / 2); n.translate(0, 0.45, 0.16); n.rotateY(a);
+      parts.push(paint(n, steel));
+    }
+  } else if (kind === 1) {
+    // city litter/recycling bin: dark grey body, coloured openings
+    const body = C(0.09, 0.1, 0.11);
+    parts.push(boxAt(1.0, 1.1, 0.55, 0, 0, 0, body), boxAt(1.04, 0.06, 0.6, 0, 1.1, 0, C(0.14, 0.15, 0.16)));
+    parts.push(boxAt(0.32, 0.16, 0.02, -0.24, 0.82, 0.28, C(0.02, 0.12, 0.35)), boxAt(0.32, 0.16, 0.02, 0.24, 0.82, 0.28, C(0.05, 0.05, 0.05)));
+  } else if (kind === 2) {
+    // bench: wooden slats on black steel legs, facing the road
+    const wood = C(0.25, 0.14, 0.07), iron = C(0.03, 0.03, 0.03);
+    for (let i = 0; i < 3; i++) parts.push(boxAt(1.8, 0.04, 0.12, 0, 0.44, -0.15 + i * 0.15, wood));
+    for (let i = 0; i < 2; i++) {
+      const b = boxAt(1.8, 0.11, 0.04, 0, 0.6 + i * 0.16, -0.27, wood);
+      parts.push(b);
+    }
+    for (const x of [-0.75, 0.75]) parts.push(boxAt(0.06, 0.44, 0.45, x, 0, -0.03, iron), boxAt(0.06, 0.45, 0.05, x, 0.44, -0.27, iron));
+  } else {
+    // transit shelter: steel frame, roof, an ad panel at one end (the glass is separate)
+    const frame = C(0.12, 0.13, 0.14);
+    for (const [x, z] of [[-1.9, -0.7], [1.9, -0.7], [-1.9, 0.7], [1.9, 0.7]]) parts.push(boxAt(0.08, 2.4, 0.08, x, 0, z, frame));
+    parts.push(boxAt(4.1, 0.12, 1.75, 0, 2.4, 0, frame));
+    parts.push(boxAt(0.12, 2.0, 1.3, -1.95, 0.25, 0, C(0.2, 0.2, 0.22)));
+    parts.push(boxAt(2.2, 0.05, 0.4, 0.6, 0.45, -0.55, C(0.3, 0.31, 0.32))); // seat
+  }
+  return mergeGeometries(parts)!;
+}
+function shelterGlassGeometry() {
+  const back = new THREE.PlaneGeometry(3.7, 2.1);
+  back.translate(0, 1.25, -0.7);
+  const side = new THREE.PlaneGeometry(1.3, 2.1);
+  side.rotateY(Math.PI / 2);
+  side.translate(1.9, 1.25, 0);
+  return mergeGeometries([back, side])!;
+}
+/** The lit advertising panel at the shelter's end (invented ads, glowing a little). */
+function shelterAdGeometry() {
+  const g = new THREE.PlaneGeometry(1.1, 1.7);
+  g.rotateY(Math.PI / 2);
+  g.translate(-1.88, 1.25, 0);
+  const g2 = g.clone(); g2.rotateY(Math.PI); g2.translate(-3.76, 0, 0);
+  return mergeGeometries([g, g2])!;
+}
+
+function shelterAdTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 200;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 200);
+  grad.addColorStop(0, '#1d4f8a'); grad.addColorStop(1, '#0b1a33');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 200);
+  g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(64, 70, 34, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff'; g.font = '900 22px Arial Black, Impact, sans-serif'; g.textAlign = 'center';
+  g.fillText('LAKESHORE', 64, 140); g.fillText('COLA', 64, 165);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** Toronto-style street light: tall grey pole with a curved arm and a cobra-head lamp. */
 function lampGeometry() {
   const grey = new THREE.Color(0.32, 0.33, 0.33);
@@ -167,6 +249,10 @@ export class Props {
   private glows: THREE.InstancedMesh;
   private signals: THREE.InstancedMesh;
   private lights: THREE.InstancedMesh;
+  private furniture: THREE.InstancedMesh[];
+  private shelterGlass: THREE.InstancedMesh;
+  private shelterAds: THREE.InstancedMesh;
+  private adMat = new THREE.MeshBasicMaterial({ color: 0xd8e8ff, toneMapped: false });
   private version = -1;
   private cx = Infinity;
   private cz = Infinity;
@@ -185,6 +271,10 @@ export class Props {
       return m;
     });
     const metal = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.furniture = [0, 1, 2, 3].map((k) => new THREE.InstancedMesh(furnitureGeometry(k), metal, 3000));
+    this.shelterGlass = new THREE.InstancedMesh(shelterGlassGeometry(), new THREE.MeshStandardMaterial({ color: 0x9fb4c0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }), 600);
+    this.adMat.map = shelterAdTexture();
+    this.shelterAds = new THREE.InstancedMesh(shelterAdGeometry(), this.adMat, 600);
     this.lamps = new THREE.InstancedMesh(lampGeometry(), metal, 6000);
     this.glows = new THREE.InstancedMesh(lampGlowGeometry(), this.glowMat, 6000);
     this.signals = new THREE.InstancedMesh(signalGeometry(), metal, 1500);
@@ -227,8 +317,8 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
     pg.translate(0, 0.06, 3.2);
     this.pools = new THREE.InstancedMesh(pg, this.poolMat, 6000);
     this.pools.renderOrder = 1.5;
-    for (const m of [...this.trees, this.lamps, this.signals]) { m.castShadow = true; m.receiveShadow = true; }
-    for (const m of [...this.trees, this.lamps, this.glows, this.signals, this.lights, this.pools]) {
+    for (const m of [...this.trees, this.lamps, this.signals, ...this.furniture]) { m.castShadow = true; m.receiveShadow = true; }
+    for (const m of [...this.trees, this.lamps, this.glows, this.signals, this.lights, this.pools, ...this.furniture, this.shelterGlass, this.shelterAds]) {
       m.count = 0;
       m.frustumCulled = false; // spread over the whole area; bounds are rebuilt rarely
       this.group.add(m);
@@ -247,6 +337,7 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
     this.uNightL.value = night;
     this.glowMat.color.setRGB(0.25 + night * 1.6, 0.22 + night * 1.25, 0.18 + night * 0.75);
     this.poolMat.opacity = night * 0.42;
+    this.adMat.color.setRGB(0.75 + night * 0.5, 0.8 + night * 0.5, 0.85 + night * 0.5);
     this.pools.visible = night > 0.02;
     if (this.streamer.version === this.version && Math.hypot(x - this.cx, z - this.cz) < 80) return;
     this.version = this.streamer.version;
@@ -254,11 +345,29 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
     const lim = LIMITS[this.level];
     const r2 = lim.range * lim.range;
     const counts = [0, 0, 0];
-    let nl = 0, ns = 0;
+    let nl = 0, ns = 0, nsh = 0;
+    const nf = [0, 0, 0, 0];
     const per = lim.trees / 3;
     this.solid.clear();
     for (const c of this.streamer.loaded.values()) {
-      const { trees, lamps, signals } = c.props;
+      const { trees, lamps, signals, furniture } = c.props;
+      for (let i = 0; i < furniture.length; i += 4) {
+        const fx = furniture[i], fz = furniture[i + 1], k = furniture[i + 3] | 0;
+        if ((fx - x) ** 2 + (fz - z) ** 2 > r2 * 0.5 || nf[k] >= 3000) continue;
+        tmp.position.set(fx, 0, fz);
+        tmp.rotation.set(0, furniture[i + 2], 0);
+        tmp.scale.set(1, 1, 1);
+        tmp.updateMatrix();
+        this.furniture[k].setMatrixAt(nf[k]++, tmp.matrix);
+        if (k === 3 && nsh < 600) {
+          this.shelterGlass.setMatrixAt(nsh, tmp.matrix);
+          this.shelterAds.setMatrixAt(nsh++, tmp.matrix);
+          // the shelter's two ends
+          const ca = Math.cos(furniture[i + 2]), sa = Math.sin(furniture[i + 2]);
+          this.addSolid(fx + ca * 1.4, fz - sa * 1.4, 0.9);
+          this.addSolid(fx - ca * 1.4, fz + sa * 1.4, 0.9);
+        } else this.addSolid(fx, fz, k === 0 ? 0.2 : k === 1 ? 0.45 : 0.5);
+      }
       for (let i = 0; i < trees.length; i += 4) {
         const tx = trees[i], tz = trees[i + 1];
         if ((tx - x) ** 2 + (tz - z) ** 2 > r2) continue;
@@ -303,7 +412,8 @@ vOn = abs(lamp.w - state) < 0.5 ? 1.0 : 0.0;`);
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     });
-    for (const [m, n] of [[this.lamps, nl], [this.glows, nl], [this.pools, nl], [this.signals, ns], [this.lights, ns]] as const) {
+    for (const [m, n] of [[this.lamps, nl], [this.glows, nl], [this.pools, nl], [this.signals, ns], [this.lights, ns],
+      [this.furniture[0], nf[0]], [this.furniture[1], nf[1]], [this.furniture[2], nf[2]], [this.furniture[3], nf[3]], [this.shelterGlass, nsh], [this.shelterAds, nsh]] as const) {
       m.count = n;
       m.instanceMatrix.needsUpdate = true;
     }

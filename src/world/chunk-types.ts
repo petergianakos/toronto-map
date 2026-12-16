@@ -33,7 +33,7 @@ export interface BuiltChunk {
   water: Uint8Array; // WATER_RES x WATER_RES, 1 = water you can't drive on
   roads: { c: number; p: Float32Array }[]; // for the minimap, world coords
   // street furniture, world coords: trees [x, z, scale, variant], lamps and signals [x, z, angle]
-  props: { trees: Float32Array; lamps: Float32Array; signals: Float32Array };
+  props: { trees: Float32Array; lamps: Float32Array; signals: Float32Array; furniture: Float32Array };
   trams: Float32Array[]; // streetcar track centrelines, world coords
 }
 
