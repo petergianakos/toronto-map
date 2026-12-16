@@ -1,0 +1,108 @@
+// Sky dome, sun/ambient light, fog and the day/night cycle.
+import * as THREE from 'three';
+import { buildingUniforms } from '../world/buildings';
+
+const DAY_LENGTH_S = 8 * 60; // a full 24h cycle takes 8 real minutes
+
+const KEYS: { t: number; top: string; hor: string; sun: string; sunI: number; amb: number }[] = [
+  { t: 0, top: '#060a1c', hor: '#1a2140', sun: '#6a7cff', sunI: 0.15, amb: 0.32 },
+  { t: 5, top: '#0b1230', hor: '#2a2a50', sun: '#6a7cff', sunI: 0.15, amb: 0.34 },
+  { t: 6.3, top: '#3a4a86', hor: '#ff9a5c', sun: '#ffb070', sunI: 0.9, amb: 0.55 },
+  { t: 8, top: '#4f8fd8', hor: '#ffd2a0', sun: '#ffe2b8', sunI: 2.2, amb: 0.85 },
+  { t: 12, top: '#3f86e0', hor: '#bfe0ff', sun: '#fff4e0', sunI: 2.8, amb: 1.0 },
+  { t: 17, top: '#4a84d0', hor: '#ffd9a8', sun: '#ffd8a0', sunI: 2.4, amb: 0.9 },
+  { t: 19.2, top: '#5a4a8a', hor: '#ff7a48', sun: '#ff8a50', sunI: 1.0, amb: 0.6 },
+  { t: 20.5, top: '#141a3c', hor: '#3a2a50', sun: '#6a7cff', sunI: 0.2, amb: 0.38 },
+  { t: 24, top: '#060a1c', hor: '#1a2140', sun: '#6a7cff', sunI: 0.15, amb: 0.32 },
+];
+
+export class Sky {
+  hours = 17.5; // start in the golden hour
+  speed = 1;
+  readonly sun = new THREE.DirectionalLight(0xffffff, 2);
+  readonly hemi = new THREE.HemisphereLight(0xbfd8ff, 0x8a7a66, 1);
+  readonly dome: THREE.Mesh;
+  readonly fog: THREE.Fog;
+  private uniforms = {
+    uTop: { value: new THREE.Color() },
+    uHor: { value: new THREE.Color() },
+    uSunDir: { value: new THREE.Vector3() },
+    uSunCol: { value: new THREE.Color() },
+    uNight: { value: 0 },
+  };
+  night = 0;
+
+  constructor(scene: THREE.Scene) {
+    this.fog = new THREE.Fog(0xbfe0ff, 350, 1000);
+    scene.fog = this.fog;
+    scene.add(this.sun, this.sun.target, this.hemi);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
+      fragmentShader: `
+        uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uNight;
+        varying vec3 vDir;
+        float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+        void main(){
+          vec3 d = normalize(vDir);
+          float y = max(d.y, 0.0);
+          vec3 col = mix(uHor, uTop, pow(y, 0.55));
+          float s = max(dot(d, normalize(uSunDir)), 0.0);
+          col += uSunCol * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35);
+          vec3 cell = floor(d * 260.0);
+          float star = step(0.9975, h(cell)) * uNight * smoothstep(0.05, 0.3, d.y);
+          col += vec3(star);
+          if (d.y < 0.0) col = uHor * 0.9;
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 12), mat);
+    this.dome.renderOrder = -1;
+    this.dome.frustumCulled = false;
+    scene.add(this.dome);
+  }
+
+  private sample(h: number) {
+    let i = 0;
+    while (i < KEYS.length - 2 && KEYS[i + 1].t <= h) i++;
+    const a = KEYS[i], b = KEYS[i + 1];
+    const t = THREE.MathUtils.smoothstep(h, a.t, b.t);
+    const mix = (x: string, y: string) => new THREE.Color(x).lerp(new THREE.Color(y), t);
+    return { top: mix(a.top, b.top), hor: mix(a.hor, b.hor), sun: mix(a.sun, b.sun), sunI: a.sunI + (b.sunI - a.sunI) * t, amb: a.amb + (b.amb - a.amb) * t };
+  }
+
+  update(dt: number, camera: THREE.Camera, focus: THREE.Vector3) {
+    this.hours = (this.hours + (dt * this.speed * 24) / DAY_LENGTH_S) % 24;
+    const k = this.sample(this.hours);
+    // sun path: rises in the east, high in the south at noon
+    const a = ((this.hours - 6) / 14) * Math.PI;
+    const elev = Math.sin(a);
+    const dir = new THREE.Vector3(Math.cos(a), Math.max(elev, 0.15) * 1.2, 0.5).normalize();
+    if (elev < 0) dir.set(0.3, 0.8, 0.4).normalize(); // moonlight from overhead
+    this.sun.position.copy(focus).addScaledVector(dir, 500);
+    this.sun.target.position.copy(focus);
+    this.sun.color.copy(k.sun);
+    this.sun.intensity = k.sunI;
+    this.hemi.intensity = k.amb * 1.35;
+    this.hemi.color.copy(k.top).lerp(new THREE.Color('#ffffff'), 0.5);
+    this.uniforms.uTop.value.copy(k.top);
+    this.uniforms.uHor.value.copy(k.hor);
+    this.uniforms.uSunCol.value.copy(k.sun);
+    this.uniforms.uSunDir.value.set(Math.cos(a), elev, 0.5);
+    this.night = 1 - THREE.MathUtils.smoothstep(elev, -0.12, 0.12);
+    this.uniforms.uNight.value = this.night;
+    buildingUniforms.uNight.value = this.night;
+    this.fog.color.copy(k.hor).lerp(k.top, 0.25);
+    this.dome.position.copy(camera.position);
+  }
+
+  get clock() {
+    const h = Math.floor(this.hours), m = Math.floor((this.hours - h) * 60);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+}
