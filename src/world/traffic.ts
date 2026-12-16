@@ -6,7 +6,7 @@ import { trafficCarGeometry, streetcarSectionGeometry } from '../player/car-mode
 import { ROAD_WIDTH } from './palette';
 import type { ChunkStreamer } from './streaming';
 
-interface Path { p: Float32Array; c: number; len: number[]; total: number }
+export interface Path { p: Float32Array; c: number; len: number[]; total: number }
 interface Agent {
   path: Path; d: number; dir: 1 | -1; speed: number; max: number;
   x: number; z: number; yaw: number; lane: number; kind: number; color: THREE.Color; wait: number;
@@ -16,13 +16,13 @@ const CAR_SPEED = [27, 22, 16, 14, 13, 11, 6, 14]; // m/s by road class
 export const PAINT = [0x1d1f24, 0xe8e8e6, 0x8e9196, 0x5a5e63, 0x14284f, 0x6b0f12, 0x2f4a2c, 0xc9b28a, 0x9a9da1, 0x0e0e10, 0xd7d9db, 0x3c4b63].map((c) => new THREE.Color(c));
 const tmp = new THREE.Object3D();
 
-function makePath(p: Float32Array, c: number): Path {
+export function makePath(p: Float32Array, c: number): Path {
   const len: number[] = [0];
   for (let i = 2; i < p.length; i += 2) len.push(len[len.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
   return { p, c, len, total: len[len.length - 1] };
 }
 /** Point and direction at distance d along a path. */
-function at(path: Path, d: number) {
+export function at(path: Path, d: number) {
   const { p, len } = path;
   let i = 1;
   while (i < len.length - 1 && len[i] < d) i++;
@@ -33,7 +33,7 @@ function at(path: Path, d: number) {
 }
 
 /** Endpoint index: which paths start or end near each point, so agents can turn onto the next street. */
-class Junctions {
+export class Junctions {
   private map = new Map<number, { path: Path; end: 0 | 1 }[]>();
   private key(x: number, z: number) { return Math.round(x / 2) * 100003 + Math.round(z / 2); }
   add(path: Path) {
@@ -70,6 +70,8 @@ export class Traffic {
   // the same street keeps the same Path object while its chunk stays loaded, so cars on it survive rebuilds
   private pathCache = new WeakMap<object, Path>();
   private view = { fx: 0, fz: -1 };
+  private last = { x: Infinity, z: 0 };
+  private warm = 0;
 
   constructor(scene: THREE.Scene, private streamer: ChunkStreamer) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3, envMapIntensity: 0.8 });
@@ -127,7 +129,7 @@ export class Traffic {
       if (dist < 60 || dist > (tram ? 650 : 480)) continue;
       // appear only where the player isn't looking (behind the camera, or far off in the haze)
       const facing = ((q.x - px) * this.view.fx + (q.z - pz) * this.view.fz) / dist;
-      if (facing > -0.2 && dist < 380) continue;
+      if (this.warm <= 0 && facing > -0.2 && dist < 380) continue;
       const kind = Math.random() < 0.6 ? 0 : Math.random() < 0.75 ? 1 : 2;
       const a: Agent = {
         path, d, dir: Math.random() < 0.5 ? 1 : -1, speed: 0, max: tram ? 11 : CAR_SPEED[path.c] * (0.85 + Math.random() * 0.25),
@@ -219,7 +221,10 @@ export class Traffic {
     };
     this.agents = this.agents.filter((a) => keep(a, 560));
     this.streetcars = this.streetcars.filter((a) => keep(a, 750));
-    for (let i = 0; i < 3 && this.agents.length < this.target; i++) this.spawn(px, pz, false);
+    if (Math.hypot(px - this.last.x, pz - this.last.z) > 150) this.warm = 2;
+    this.last.x = px; this.last.z = pz;
+    this.warm -= Math.max(dt, 0.016);
+    for (let i = 0; i < (this.warm > 0 ? 30 : 3) && this.agents.length < this.target; i++) this.spawn(px, pz, false);
     if (this.streetcars.length < 5) this.spawn(px, pz, true);
     const player = { x: px, z: pz, vx, vz };
     for (const a of this.agents) this.step(a, dt, false, this.agents, player);

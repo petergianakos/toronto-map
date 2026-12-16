@@ -18,6 +18,7 @@ import { Settings } from './ui/settings';
 import { loadTextures } from './world/materials';
 import { Props } from './world/props';
 import { Traffic } from './world/traffic';
+import { Pedestrians } from './world/pedestrians';
 import { LEVELS } from './fx/quality';
 
 const BASE = import.meta.env.BASE_URL;
@@ -59,6 +60,7 @@ async function boot() {
   const streamer = new ChunkStreamer(scene, index, BASE);
   const props = new Props(scene, streamer);
   const traffic = new Traffic(scene, streamer);
+  const peds = new Pedestrians(scene, streamer);
   const car = new Car(scene);
   car.obstacles = (x, z, fx, fz) => props.collideBox(x, z, fx, fz, 2.25, 0.95);
   const chase = new ChaseCamera(camera, renderer.domElement);
@@ -181,6 +183,7 @@ async function boot() {
       props.update(fx, fz, sky.night, performance.now() / 1000);
       camera.getWorldDirection(camDir);
       traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
+      peds.update(chase.free ? 0 : dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
       // bumping into traffic
       const hit = traffic.collide(car.pos.x, car.pos.y, 1.9);
       if (hit) {
@@ -206,7 +209,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project };
+  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds };
 }
 
 boot();
