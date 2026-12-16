@@ -32,6 +32,23 @@ export class Sky {
   };
   night = 0;
 
+  /** Sun shadows around the player: size = shadow map resolution (0 = off), range = half-width in metres. */
+  setShadows(renderer: THREE.WebGLRenderer, size: number, range: number) {
+    renderer.shadowMap.enabled = size > 0;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sun.castShadow = size > 0;
+    if (!size) return;
+    const s = this.sun.shadow;
+    if (s.mapSize.x !== size) { s.mapSize.set(size, size); s.map?.dispose(); s.map = null; }
+    const c = s.camera as THREE.OrthographicCamera;
+    c.left = c.bottom = -range; c.right = c.top = range;
+    c.near = 10; c.far = 1400;
+    c.updateProjectionMatrix();
+    s.bias = -0.0004;
+    s.normalBias = 0.6;
+    s.radius = 3;
+  }
+
   constructor(scene: THREE.Scene) {
     this.fog = new THREE.Fog(0xbfe0ff, 350, 1000);
     scene.fog = this.fog;
@@ -84,8 +101,12 @@ export class Sky {
     const elev = Math.sin(a);
     const dir = new THREE.Vector3(Math.cos(a), Math.max(elev, 0.15) * 1.2, 0.5).normalize();
     if (elev < 0) dir.set(0.3, 0.8, 0.4).normalize(); // moonlight from overhead
-    this.sun.position.copy(focus).addScaledVector(dir, 500);
-    this.sun.target.position.copy(focus);
+    // the shadow box follows the player, snapped to whole shadow-map texels so edges don't crawl
+    const sc = this.sun.shadow.camera as THREE.OrthographicCamera;
+    const texel = (sc.right - sc.left) / this.sun.shadow.mapSize.x;
+    const f = new THREE.Vector3(Math.round(focus.x / texel) * texel, focus.y, Math.round(focus.z / texel) * texel);
+    this.sun.position.copy(f).addScaledVector(dir, 600);
+    this.sun.target.position.copy(f);
     this.sun.color.copy(k.sun);
     this.sun.intensity = k.sunI;
     this.hemi.intensity = k.amb * 1.35;

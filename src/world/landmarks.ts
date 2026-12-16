@@ -168,6 +168,7 @@ export function createLandmarks(scene: THREE.Scene) {
   mesh.name = 'landmarks';
   mesh.renderOrder = 2;
   mesh.frustumCulled = false;
+  mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   return mesh;
 }

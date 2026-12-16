@@ -143,8 +143,10 @@ export class ChunkStreamer {
     group.name = `chunk ${d.key}`;
     const buildings = new THREE.Mesh(toGeometry(d.buildings), buildingMaterial);
     buildings.renderOrder = 2;
+    buildings.castShadow = buildings.receiveShadow = true;
     const flat = new THREE.Mesh(toGeometry(d.flat), flatMaterial);
     flat.renderOrder = 1;
+    flat.receiveShadow = true;
     group.add(flat, buildings);
     group.matrixAutoUpdate = false;
     group.visible = this.visible;

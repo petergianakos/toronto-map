@@ -79,6 +79,7 @@ export class Car {
     const { mesh, tail } = buildCarMesh();
     this.body = mesh;
     this.tailMat = tail;
+    mesh.castShadow = true;
     this.group.add(mesh);
     // fake headlight pool on the road (cheap, no real light)
     const pool = new THREE.Mesh(

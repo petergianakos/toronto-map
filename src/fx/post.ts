@@ -7,7 +7,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.18 }, uWarm: { value: 0.04 } },
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.06 }, uWarm: { value: 0.025 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uSat; uniform float uWarm; varying vec2 vUv;
@@ -17,7 +17,7 @@ const GradeShader = {
       c.rgb = mix(vec3(l), c.rgb, uSat);
       c.rgb += vec3(uWarm, uWarm * 0.4, -uWarm * 0.6) * (0.4 + l);
       vec2 d = vUv - 0.5;
-      c.rgb *= 1.0 - dot(d, d) * 0.55;
+      c.rgb *= 1.0 - dot(d, d) * 0.4;
       gl_FragColor = c;
     }`,
 };

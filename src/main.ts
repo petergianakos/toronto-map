@@ -15,6 +15,7 @@ import { Hud, placeAt } from './ui/hud';
 import { MapRenderer, Minimap, FullMap } from './ui/minimap';
 import { createTouchControls, isTouchDevice } from './ui/touch';
 import { Settings, type Mode } from './ui/settings';
+import { loadTextures } from './world/materials';
 import { Photoreal, getStoredToken, tileTint } from './world/photoreal';
 import { LEVELS } from './fx/quality';
 
@@ -41,6 +42,7 @@ async function boot() {
   const app = document.getElementById('app')!;
   const quality = new Quality();
   const renderer = new THREE.WebGLRenderer({ antialias: quality.level >= 2, powerPreference: 'high-performance' });
+  loadTextures(renderer);
   renderer.domElement.className = 'view';
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -157,6 +159,8 @@ async function boot() {
     camera.far = sky.fog.far + 150;
     camera.updateProjectionMatrix();
     post.enabled = q.bloom && !real;
+    sky.setShadows(renderer, real ? 0 : q.shadows, q.shadows >= 2048 ? 160 : 110);
+    scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
     streamer.radius = q.radius;
     streamer.lodFrom = q.radius >= 2 ? 2 : 9;
     resize();
