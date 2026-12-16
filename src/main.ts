@@ -112,6 +112,7 @@ async function boot() {
       photoStarted = performance.now();
     }
     photo?.setVisible(real);
+    chase.real = real;
     streamer.setVisible(!real);
     ground.mesh.visible = !real;
     landmarks.visible = !real;
