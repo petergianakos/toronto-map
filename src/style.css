@@ -35,7 +35,7 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
   opacity: 0; transition: opacity .3s; }
 #hud .toast.show { opacity: 1; }
 #hud .help { left: var(--pad); bottom: max(12px, env(safe-area-inset-bottom)); font-size: 12px; opacity: .85; text-shadow: 0 1px 3px rgba(0,0,0,.8); max-width: 60vw; }
-#hud .attrib { right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); font-size: 10px; opacity: .8; pointer-events: auto; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+#hud .attrib { right: max(64px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); max-width: 60vw; text-align: right; font-size: 10px; opacity: .8; pointer-events: auto; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
 #hud .attrib a { color: #fff; }
 #hud .fps { right: 12px; top: 28px; font: 12px monospace; }
 #hud .rotate-hint { display: none; }
@@ -79,3 +79,20 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
   font-size: 13px; pointer-events: none; white-space: nowrap; }
 .fullmap-close { position: absolute; right: 22px; top: calc(max(12px, env(safe-area-inset-top)) + 10px); width: 44px; height: 44px; border-radius: 50%; border: 0;
   background: #fff; color: #222; font-size: 20px; font-weight: 900; }
+
+.settings-btn { position: fixed; z-index: 13; right: max(12px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 16px);
+  width: 40px; height: 40px; border-radius: 12px; border: 2px solid rgba(255,255,255,.5); background: rgba(15,20,40,.5); color: #fff; font-size: 20px; }
+#hud.touch ~ .settings-btn { display: none; }
+.settings { position: fixed; inset: 0; z-index: 40; background: rgba(6,10,24,.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.settings.hidden { display: none; }
+.settings .card { background: #151b33; border-radius: 18px; padding: 18px 20px; width: min(420px, 100%); max-height: 100%; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.settings h2 { margin: 0 0 12px; font-size: 20px; }
+.settings .label { font-weight: 700; font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
+.settings .dim { text-transform: none; font-weight: 400; opacity: .7; letter-spacing: 0; }
+.settings .seg { display: flex; gap: 6px; }
+.settings .seg button, .settings .row button, .settings .close { flex: 1; border: 0; border-radius: 10px; padding: 10px 8px; font-weight: 700; background: #2a3358; color: #fff; }
+.settings .seg button.on { background: #ffb347; color: #222; }
+.settings .row { display: flex; gap: 6px; }
+.settings .row input { flex: 3; min-width: 0; border-radius: 10px; border: 0; padding: 10px; font-size: 16px; }
+.settings .note { font-size: 12px; opacity: .75; margin: 6px 0 0; line-height: 1.4; }
+.settings .close { margin-top: 16px; width: 100%; background: #3b4a86; }

@@ -53,6 +53,12 @@ export class ChunkStreamer {
   lodFrom = 2; // ring distance where the cheap version starts
   bytesLoaded = 0;
   onChunk?: () => void;
+  visible = true;
+
+  setVisible(v: boolean) {
+    this.visible = v;
+    for (const c of this.loaded.values()) c.group.visible = v;
+  }
 
   constructor(private scene: THREE.Scene, index: MapIndex, private baseUrl: string) {
     this.available = new Set(index.chunks.map(([x, z]) => chunkKey(x, z)));
@@ -139,6 +145,7 @@ export class ChunkStreamer {
     flat.renderOrder = 1;
     group.add(flat, buildings);
     group.matrixAutoUpdate = false;
+    group.visible = this.visible;
     buildings.matrixAutoUpdate = flat.matrixAutoUpdate = false;
     this.scene.add(group);
     addChunkCollision(d.key, d.cellKeys, d.cellStarts, d.cellEdges, d.water);

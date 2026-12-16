@@ -5,7 +5,7 @@ export function isTouchDevice() {
   return matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 }
 
-export function createTouchControls(parent: HTMLElement, actions: { map: () => void; cam: () => void; time: () => void }) {
+export function createTouchControls(parent: HTMLElement, actions: { map: () => void; cam: () => void; time: () => void; settings: () => void }) {
   const root = document.createElement('div');
   root.id = 'touch';
   root.innerHTML = `
@@ -19,6 +19,7 @@ export function createTouchControls(parent: HTMLElement, actions: { map: () => v
       <button class="btn small" data-a="cam">CAM</button>
       <button class="btn small" data-a="time">☀︎</button>
       <button class="btn small" data-a="map">MAP</button>
+      <button class="btn small" data-a="settings">⚙</button>
     </div>`;
   parent.appendChild(root);
   input.touch.active = true;
@@ -59,7 +60,7 @@ export function createTouchControls(parent: HTMLElement, actions: { map: () => v
     b.addEventListener('lostpointercapture', off);
   });
   root.querySelectorAll<HTMLElement>('[data-a]').forEach((b) => {
-    b.addEventListener('click', () => actions[b.dataset.a as 'map' | 'cam' | 'time']());
+    b.addEventListener('click', () => actions[b.dataset.a as 'map' | 'cam' | 'time' | 'settings']());
   });
   // stop the page from scrolling or zooming while playing
   root.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });

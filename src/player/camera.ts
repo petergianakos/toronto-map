@@ -76,10 +76,10 @@ export class ChaseCamera {
       const vd = car.vel.clone().normalize();
       if (vd.dot(f) > 0) f.lerp(vd, 0.35).normalize();
     }
-    const cx = car.pos.x, cz = car.pos.y;
-    const want = new THREE.Vector3(cx - f.x * v.dist, v.height, cz - f.y * v.dist);
-    const wantLook = new THREE.Vector3(cx + f.x * (v.dist < 0 ? 20 : 5), v.look, cz + f.y * (v.dist < 0 ? 20 : 5));
-    if (v.dist < 0) want.set(cx + f.x * 0.6, v.height, cz + f.y * 0.6);
+    const cx = car.pos.x, cz = car.pos.y, cy = Number.isNaN(car.y) ? 0 : car.y;
+    const want = new THREE.Vector3(cx - f.x * v.dist, cy + v.height, cz - f.y * v.dist);
+    const wantLook = new THREE.Vector3(cx + f.x * (v.dist < 0 ? 20 : 5), cy + v.look, cz + f.y * (v.dist < 0 ? 20 : 5));
+    if (v.dist < 0) want.set(cx + f.x * 0.6, cy + v.height, cz + f.y * 0.6);
     const lag = v.dist < 0 ? 1 : 1 - Math.exp(-(this.view === 3 ? 3 : 5.5) * dt);
     if (instant) { this.pos.copy(want); this.look.copy(wantLook); }
     else { this.pos.lerp(want, lag); this.look.lerp(wantLook, v.dist < 0 ? 1 : 1 - Math.exp(-10 * dt)); }

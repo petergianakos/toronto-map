@@ -66,6 +66,11 @@ export class Car {
   slip = 0; // how much it's sliding sideways (for effects)
   bump = 0; // impact strength this frame
   frozen = false;
+  y = 0; // height of the road under the car (NaN = not known yet)
+  pitch = 0;
+  private vy = 0;
+  /** Real mode: returns the ground height under (x, z), searching down from fromY. */
+  ground?: (x: number, z: number, fromY: number) => number | null;
   private tailMat: THREE.MeshBasicMaterial;
   private body: THREE.Mesh;
   private glow: THREE.Mesh;
@@ -95,6 +100,7 @@ export class Car {
   }
 
   place(x: number, z: number, heading: number) {
+    if (this.ground) this.y = NaN;
     this.pos.set(x, z);
     this.heading = heading;
     this.vel.set(0, 0);
@@ -105,6 +111,13 @@ export class Car {
   update(dt: number, night: number) {
     this.bump = 0;
     if (this.frozen) { this.sync(); return; }
+    if (this.ground && Number.isNaN(this.y)) {
+      // waiting for the real ground to stream in under us
+      const h = this.ground(this.pos.x, this.pos.y, 1500);
+      if (h === null) { this.vel.set(0, 0); this.sync(); return; }
+      this.y = h;
+      this.vy = 0;
+    }
     const f = this.forward;
     const r = new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
     let vf = this.vel.dot(f);
@@ -169,14 +182,44 @@ export class Car {
       this.vel.multiplyScalar(-0.25);
     }
 
+    if (this.ground) this.followGround(dt);
+
     this.tailMat.color.setRGB(input.throttle < 0 && vf > 0 ? 3 : 1.4, 0.05, 0.05);
     (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.1;
     this.sync();
   }
 
+  // Real mode: stick to roads and bridges, roll down hills, fall off kerbs.
+  private followGround(dt: number) {
+    const f = this.forward;
+    const probe = (ox: number, oz: number) => this.ground!(this.pos.x + ox, this.pos.y + oz, this.y + 3.5);
+    const c = probe(0, 0);
+    if (c !== null) {
+      if (c >= this.y - 0.05) {
+        // climbing (ease up so small bumps don't jolt the camera)
+        this.y += Math.min(c - this.y, 25 * dt) ;
+        this.vy = 0;
+      } else {
+        this.vy -= 9.8 * dt;
+        this.y = Math.max(c, this.y + this.vy * dt);
+        if (this.y === c) this.vy = 0;
+      }
+    }
+    const a = probe(f.x * 1.6, f.y * 1.6), b = probe(-f.x * 1.6, -f.y * 1.6);
+    if (a !== null && b !== null) {
+      const target = THREE.MathUtils.clamp(Math.atan2(a - b, 3.2), -0.35, 0.35);
+      this.pitch += (target - this.pitch) * Math.min(1, 8 * dt);
+      // gravity along the slope
+      const g = Math.sin(this.pitch) * 9.8 * dt;
+      this.vel.addScaledVector(f, -g);
+    }
+  }
+
   private sync() {
-    this.group.position.set(this.pos.x, 0, this.pos.y);
+    this.group.position.set(this.pos.x, Number.isNaN(this.y) ? 0 : this.y, this.pos.y);
+    this.group.rotation.order = 'YXZ';
     this.group.rotation.y = -this.heading;
+    this.group.rotation.x = this.pitch;
     // a little body roll and pitch for feel
     this.body.rotation.z = THREE.MathUtils.clamp(this.yawRate * this.speed * 0.006, -0.08, 0.08);
     this.body.rotation.x = THREE.MathUtils.clamp(-input.throttle * 0.02, -0.03, 0.03);

@@ -13,6 +13,9 @@ import { Quality, type QualityLevel } from './fx/quality';
 import { Hud, placeAt } from './ui/hud';
 import { MapRenderer, Minimap, FullMap } from './ui/minimap';
 import { createTouchControls, isTouchDevice } from './ui/touch';
+import { Settings, type Mode } from './ui/settings';
+import { Photoreal, getStoredToken, tileTint } from './world/photoreal';
+import { LEVELS } from './fx/quality';
 
 const BASE = import.meta.env.BASE_URL;
 const loader = document.getElementById('loader')!;
@@ -47,7 +50,7 @@ async function boot() {
   const sky = new Sky(scene);
   const ground = createGround();
   scene.add(ground.mesh);
-  createLandmarks(scene);
+  const landmarks = createLandmarks(scene);
 
   const streamer = new ChunkStreamer(scene, index, BASE);
   const car = new Car(scene);
@@ -70,6 +73,7 @@ async function boot() {
     const snap = mapRenderer.nearestRoad(x, z);
     if (snap) car.place(snap.x, snap.z, snap.heading);
     else car.place(x, z, car.heading);
+    if (mode === 'real') photo?.update(car.pos.x, car.pos.y);
     streamer.update(car.pos.x, car.pos.y, true);
     chase.snap(car);
   };
@@ -85,13 +89,65 @@ async function boot() {
   onKey('KeyN', fastTime);
   onKey('KeyF', () => hud.toast(chase.toggleFree(car) ? 'Free-fly camera (drag to look, Q/E down/up)' : 'Back in the car'));
   onKey('Escape', () => fullmap.open && fullmap.toggle());
-  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, time: fastTime });
+  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, time: fastTime, settings: () => settings.toggle() });
+
+  // ---- Real Toronto (3D tiles) vs Game graphics ----
+  let token = getStoredToken();
+  let mode: Mode = 'game';
+  let photo: Photoreal | null = null;
+  let photoStarted = 0;
+  const mobile = isTouchDevice() && Math.min(screen.width, screen.height) < 900;
+  const setMode = (m: Mode, silent = false) => {
+    if (m === 'real' && !token) {
+      settings.toggle(true);
+      hud.toast('Add a Cesium key first');
+      m = 'game';
+    }
+    mode = m;
+    localStorage.setItem('mode', m);
+    const real = m === 'real';
+    if (real && !photo) {
+      photo = new Photoreal(scene, token, camera, renderer, mobile || quality.level < 2);
+      photoStarted = performance.now();
+    }
+    photo?.setVisible(real);
+    streamer.setVisible(!real);
+    ground.mesh.visible = !real;
+    landmarks.visible = !real;
+    car.ground = real && photo ? (x, z, f) => photo!.groundAt(x, z, f) : undefined;
+    car.y = real ? NaN : 0;
+    car.pitch = 0;
+    applyQuality(quality.current);
+    hud.setTilesCredit(real, '');
+    if (!silent) hud.toast(real ? 'Real Toronto (3D)' : 'Game graphics');
+  };
+  const settings = new Settings({
+    getMode: () => mode,
+    setMode: (m) => setMode(m),
+    getToken: () => token,
+    setToken: (t) => {
+      token = t;
+      if (t) localStorage.setItem('cesiumToken', t); else localStorage.removeItem('cesiumToken');
+      photo?.dispose();
+      photo = null;
+      if (t) setMode('real');
+    },
+    getQuality: () => (quality.auto ? 'auto' : quality.current.name),
+    setQuality: (name) => {
+      quality.auto = name === 'auto';
+      if (!quality.auto) quality.level = LEVELS.findIndex((l) => l.name === name);
+      applyQuality(quality.current);
+    },
+  });
+  onKey('KeyG', () => setMode(mode === 'real' ? 'game' : 'real'));
 
   const applyQuality = (q: QualityLevel) => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
-    sky.fog.near = q.fogNear;
-    sky.fog.far = q.fogFar;
-    camera.far = q.fogFar + 150;
+    // the real city looks best with a long view; the hand-built one hides its edge in fog
+    const realFar = mode === 'real' ? (q.radius >= 2 ? 3 : 2) : 1;
+    sky.fog.near = q.fogNear * realFar;
+    sky.fog.far = q.fogFar * realFar;
+    camera.far = sky.fog.far + 150;
     camera.updateProjectionMatrix();
     post.enabled = q.bloom;
     streamer.radius = q.radius;
@@ -107,8 +163,15 @@ async function boot() {
     camera.updateProjectionMatrix();
   };
   window.addEventListener('resize', resize);
-  quality.onChange = (q) => { applyQuality(q); hud.toast(`Graphics: ${q.name}`); };
+  quality.onChange = (q) => {
+    applyQuality(q);
+    hud.toast(`Graphics: ${q.name}`);
+    // the real city is heavy: on a struggling device fall back to the hand-built one
+    if (mode === 'real' && quality.level === 0) { setMode('game', true); hud.toast('Switched to game graphics for smoother play'); }
+  };
   applyQuality(quality.current);
+  const wantReal = (localStorage.getItem('mode') ?? 'real') === 'real';
+  setMode(token && wantReal && !(mobile && quality.level === 0) ? 'real' : 'game', true);
 
   // ---- loading screen: wait for the first ring of chunks ----
   const firstWave = streamer.wanted(car.pos.x, car.pos.y).length || 1;
@@ -117,8 +180,14 @@ async function boot() {
     const check = () => {
       const done = streamer.loaded.size;
       loaderFill.style.width = `${10 + (90 * done) / firstWave}%`;
-      loaderStatus.textContent = `Building the city… ${done}/${firstWave}`;
-      if (done >= firstWave || performance.now() - t0 > 20000) resolve();
+      loaderStatus.textContent = mode === 'real' ? 'Streaming real Toronto in 3D…' : `Building the city… ${done}/${firstWave}`;
+      if (mode === 'real' && photo && photo.errors > 0 && photo.loadedModels === 0) {
+        setMode('game', true);
+        hud.toast("Couldn't load real Toronto - check your key or connection");
+      }
+      const groundReady = mode !== 'real' || !Number.isNaN(car.y);
+      if (mode === 'real') { photo?.update(car.pos.x, car.pos.y); car.update(0.016, 0); }
+      if ((done >= firstWave && groundReady) || performance.now() - t0 > 30000) resolve();
       else requestAnimationFrame(check);
     };
     check();
@@ -142,9 +211,23 @@ async function boot() {
     if (car.bump > 6) chase.shake = Math.min(0.8, car.bump * 0.04);
     chase.update(car, dt);
     const fx = chase.free ? camera.position.x : car.pos.x, fz = chase.free ? camera.position.z : car.pos.y;
+    focus.y = 0;
     streamer.update(fx, fz);
     ground.follow(fx, fz);
-    focus.set(fx, 0, fz);
+    focus.x = fx; focus.z = fz;
+    if (mode === 'real' && photo) {
+      photo.update(fx, fz);
+      if (!Number.isNaN(car.y)) focus.y = car.y;
+      // day/night: the scanned city has daylight baked in, so tint it
+      const d = 1 - sky.night;
+      tileTint.value.setRGB(0.14, 0.16, 0.26).lerp(new THREE.Color(1, 1, 1).lerp(sky.sun.color, 0.35), d);
+      if (placeTimer <= dt) hud.setTilesCredit(true, photo.attributions());
+      // nothing loaded after a while (bad key, offline…)? fall back
+      if (photo.loadedModels === 0 && photo.errors > 0 && performance.now() - photoStarted > 15000) {
+        setMode('game', true);
+        hud.toast("Couldn't load real Toronto - check your key or connection");
+      }
+    }
     sky.update(dt, camera, focus);
     post.render(sky.night);
     hud.update(car.speed, sky.clock, fps);
@@ -156,7 +239,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, camera, renderer, scene, quality, teleport, project };
+  (window as any).__game = { car, chase, sky, streamer, camera, renderer, scene, quality, teleport, project, setMode, get photo() { return photo; } };
 }
 
 boot();

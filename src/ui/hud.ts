@@ -26,7 +26,7 @@ export class Hud {
       <div class="clock">17:30</div>
       <div class="toast"></div>
       <div class="help">${isTouch ? '' : 'WASD / arrows drive · Space drift · C camera · M map · N fast time · F free-fly'}</div>
-      <div class="attrib">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
+      <div class="attrib"><span class="tiles-credit"></span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
       <div class="fps"></div>
       <div class="rotate-hint">↻ Turn your phone sideways for the best view <button>OK</button></div>`;
     parent.appendChild(this.root);
@@ -49,6 +49,12 @@ export class Hud {
     this.speedArc.style.strokeDasharray = `${Math.min(1, kmh / 200) * len} ${len}`;
     this.clock.textContent = clock;
     this.fps.textContent = `${fps.toFixed(0)} fps`;
+  }
+
+  setTilesCredit(active: boolean, text: string) {
+    const el = this.root.querySelector('.tiles-credit') as HTMLElement;
+    const t = active ? `3D: Google${text ? ' · ' + text : ''} · Cesium ion · ` : '';
+    if (el.textContent !== t) el.textContent = t;
   }
 
   setPlace(name: string) {
