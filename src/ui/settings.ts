@@ -1,10 +1,12 @@
-// Settings panel: graphics quality and sound volume.
+// Settings panel: graphics quality, sound volume and radio volume.
 
 export interface SettingsHandlers {
   getQuality: () => string;
   setQuality: (q: string) => void;
   getSound: () => string;
   setSound: (level: string) => void;
+  getRadio: () => string;
+  setRadio: (level: string) => void;
 }
 
 export class Settings {
@@ -29,11 +31,16 @@ export class Settings {
         <div class="seg sound">
           <button data-s="off">Off</button><button data-s="low">Low</button><button data-s="medium">Medium</button><button data-s="high">High</button>
         </div>
+        <div class="label">Radio</div>
+        <div class="seg radio">
+          <button data-r="off">Off</button><button data-r="low">Low</button><button data-r="medium">Medium</button><button data-r="high">High</button>
+        </div>
         <button class="close">Done</button>
       </div>`;
     document.body.append(this.button, this.panel);
     this.panel.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => (b.onclick = () => { h.setQuality(b.dataset.q!); this.refresh(); }));
     this.panel.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) => (b.onclick = () => { h.setSound(b.dataset.s!); this.refresh(); }));
+    this.panel.querySelectorAll<HTMLButtonElement>('[data-r]').forEach((b) => (b.onclick = () => { h.setRadio(b.dataset.r!); this.refresh(); }));
     (this.panel.querySelector('.close') as HTMLButtonElement).onclick = () => this.toggle();
   }
 
@@ -48,5 +55,7 @@ export class Settings {
     this.panel.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.classList.toggle('on', b.dataset.q === q));
     const s = this.h.getSound();
     this.panel.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
+    const r = this.h.getRadio();
+    this.panel.querySelectorAll<HTMLButtonElement>('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === r));
   }
 }

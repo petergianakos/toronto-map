@@ -78,7 +78,7 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
 #touch .horn { grid-column: 1; grid-row: 1; width: clamp(64px, 15vmin, 90px); height: clamp(38px, 9vmin, 52px); }
 #touch .tools { position: absolute; right: calc(max(16px, env(safe-area-inset-right)) + clamp(80px, 17vmin, 130px) + 12px);
   top: calc(max(26px, env(safe-area-inset-top)) + 12px); display: flex; gap: 6px; }
-#touch .small { width: clamp(38px, 7.4vw, 54px); height: 40px; border-radius: 12px; padding: 0; font-size: 13px; }
+#touch .small { width: clamp(34px, 6.4vw, 54px); height: 40px; border-radius: 12px; padding: 0; font-size: 13px; }
 @media (orientation: portrait) {
   #touch .tools { right: max(12px, env(safe-area-inset-right)); top: calc(max(26px, env(safe-area-inset-top)) + clamp(80px, 17vmin, 130px) + 24px); }
 }
@@ -138,6 +138,17 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
 .fs-tip .small { opacity: .75; font-size: 12.5px; }
 .fs-tip .ico { vertical-align: -3px; }
 .fs-tip button { margin-top: 6px; background: #ffb347; border: 0; border-radius: 9px; padding: 8px 16px; font-weight: 800; color: #222; font-size: 14px; }
+/* radio */
+.radio-btn { position: fixed; z-index: 13; right: calc(max(12px, env(safe-area-inset-right)) + 96px); top: calc(max(10px, env(safe-area-inset-top)) + 16px);
+  width: 40px; height: 40px; border-radius: 12px; border: 2px solid rgba(255,255,255,.5); background: rgba(15,20,40,.5); color: #fff; font-size: 19px; }
+#hud.touch ~ .radio-btn { display: none; }
+.nowplaying { position: fixed; z-index: 12; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 64px); transform: translate(-50%, -8px);
+  text-align: center; color: #fff; pointer-events: none; opacity: 0; transition: opacity .35s, transform .35s; text-shadow: 0 2px 8px rgba(0,0,0,.7); white-space: nowrap; }
+#hud.touch ~ .nowplaying { top: calc(max(26px, env(safe-area-inset-top)) + 64px); }
+@media (orientation: portrait) { #hud.touch ~ .nowplaying { top: calc(max(26px, env(safe-area-inset-top)) + clamp(80px, 17vmin, 130px) + 80px); } }
+.nowplaying.on { opacity: 1; transform: translate(-50%, 0); }
+.np-station { font-weight: 900; font-size: clamp(17px, 2.6vw, 26px); letter-spacing: .06em; color: #ffcf6e; }
+.np-song { font-size: clamp(12px, 1.7vw, 16px); opacity: .92; margin-top: 2px; }
 /* garage */
 .garage-btn { position: fixed; z-index: 13; right: calc(max(12px, env(safe-area-inset-right)) + 48px); top: calc(max(10px, env(safe-area-inset-top)) + 16px);
   width: 40px; height: 40px; border-radius: 12px; border: 2px solid rgba(255,255,255,.5); background: rgba(15,20,40,.5); color: #fff; font-size: 20px; }

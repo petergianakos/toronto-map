@@ -20,7 +20,7 @@ export interface SoundState {
 }
 
 const GEARS = [0, 7, 15, 24, 34, 45, 70]; // m/s where each gear tops out (same as the car)
-const VOLUMES: Record<string, number> = { off: 0, low: 0.3, medium: 0.6, high: 1 };
+export const VOLUMES: Record<string, number> = { off: 0, low: 0.3, medium: 0.6, high: 1 };
 // Loops are saved with 0.1 s of overlap on each end, so they repeat without a click.
 const PAD = 0.1;
 const LOOPS: Record<string, number> = { tyre: 3.2, tyre2: 0.9, city: 38, horn: 1.15 };
@@ -66,6 +66,11 @@ export class Sound {
     this.level = level;
     localStorage.setItem('sound', level);
     if (this.ctx) this.master.gain.setTargetAtTime(VOLUMES[level] * 0.8, this.ctx.currentTime, 0.05);
+  }
+
+  /** The audio graph for other sounds (the radio) to play into, once the first tap has made it. */
+  audio(): { ctx: AudioContext; out: GainNode } | null {
+    return this.ctx ? { ctx: this.ctx, out: this.master } : null;
   }
 
   /** Pick the engine sound (one preset per car): 'v8', 'i4', 'i6' or 'ev'. */
