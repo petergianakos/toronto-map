@@ -30,8 +30,17 @@ export class Sky {
     uSunCol: { value: new THREE.Color() },
     uNight: { value: 0 },
     uTime: { value: 0 },
+    uCloud: { value: 0 },
+    uMist: { value: 0 },
+    uFogCol: { value: new THREE.Color() },
   };
   night = 0;
+  /** 0 = clear sky, 1 = solid grey overcast (set by the weather) */
+  overcast = 0;
+  /** lightning: brief bright flashes */
+  flash = 0;
+  /** 0..1: how much fog hides the sky (set by the weather) */
+  mist = 0;
   // a tiny copy of the sky (and a grey city below the horizon) for glossy reflections on the car
   private envScene = new THREE.Scene();
   private envMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true });
@@ -72,7 +81,7 @@ export class Sky {
       fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: `
-        uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uNight; uniform float uTime;
+        uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uNight; uniform float uTime; uniform float uCloud; uniform float uMist; uniform vec3 uFogCol;
         varying vec3 vDir;
         float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -92,17 +101,19 @@ export class Sky {
           if (d.y > 0.02) {
             vec2 cp = d.xz / (d.y + 0.08) * 1.6 + vec2(uTime * 0.012, uTime * 0.004);
             float n = fbm(cp);
-            float cover = smoothstep(0.48, 0.78, n);
+            float cover = smoothstep(0.48 - 0.42 * uCloud, 0.78 - 0.3 * uCloud, n);
             float thick = smoothstep(0.5, 0.95, fbm(cp * 1.7 + 3.0));
             float lit = clamp(dot(normalize(uSunDir), vec3(0.0, 1.0, 0.0)) * 0.5 + 0.6, 0.0, 1.0);
             vec3 cBright = mix(uHor, vec3(1.0), 0.65) * mix(vec3(1.0), uSunCol, 0.35) * (0.55 + 0.6 * lit);
             vec3 cDark = mix(uTop, uHor, 0.5) * 0.75;
-            vec3 cloud = mix(cBright, cDark, thick * 0.6);
+            vec3 cloud = mix(cBright, cDark, thick * (0.6 + 0.3 * uCloud));
             cloud += uSunCol * pow(s, 8.0) * 0.6 * cover; // silver lining near the sun
             cloud = mix(cloud, uTop * 0.35 + vec3(0.02), uNight * 0.85);
             col = mix(col, cloud, cover * smoothstep(0.02, 0.25, d.y) * 0.92);
           }
           if (d.y < 0.0) col = uHor * 0.9;
+          // fog and heavy weather swallow the sky, most of all near the horizon
+          col = mix(col, uFogCol, uMist * (1.0 - 0.45 * smoothstep(0.0, 0.7, d.y)));
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -120,7 +131,23 @@ export class Sky {
     const a = KEYS[i], b = KEYS[i + 1];
     const t = THREE.MathUtils.smoothstep(h, a.t, b.t);
     const mix = (x: string, y: string) => new THREE.Color(x).lerp(new THREE.Color(y), t);
-    return { top: mix(a.top, b.top), hor: mix(a.hor, b.hor), sun: mix(a.sun, b.sun), sunI: a.sunI + (b.sunI - a.sunI) * t, amb: a.amb + (b.amb - a.amb) * t };
+    const k = { top: mix(a.top, b.top), hor: mix(a.hor, b.hor), sun: mix(a.sun, b.sun), sunI: a.sunI + (b.sunI - a.sunI) * t, amb: a.amb + (b.amb - a.amb) * t };
+    // overcast: the sky turns grey, the sun hides behind the clouds, light goes soft and shadowless
+    const oc = this.overcast;
+    if (oc > 0) {
+      for (const c of [k.top, k.hor]) {
+        const l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
+        c.lerp(new THREE.Color(l * 0.82, l * 0.85, l * 0.9), oc * 0.85);
+      }
+      k.sunI *= 1 - 0.82 * oc;
+      k.amb *= 1 + 0.1 * oc;
+    }
+    if (this.flash > 0) {
+      const f = new THREE.Color(0.75, 0.8, 1).multiplyScalar(this.flash * 0.9);
+      k.top.add(f); k.hor.add(f);
+      k.amb += this.flash * 2.5;
+    }
+    return k;
   }
 
   update(dt: number, camera: THREE.Camera, focus: THREE.Vector3) {
@@ -143,7 +170,8 @@ export class Sky {
     this.hemi.color.copy(k.top).lerp(new THREE.Color('#ffffff'), 0.35); // shadows take the sky's blue
     this.uniforms.uTop.value.copy(k.top);
     this.uniforms.uHor.value.copy(k.hor);
-    this.uniforms.uSunCol.value.copy(k.sun);
+    this.uniforms.uSunCol.value.copy(k.sun).multiplyScalar(1 - 0.9 * this.overcast);
+    this.uniforms.uCloud.value = this.overcast;
     this.uniforms.uSunDir.value.set(Math.cos(a), elev, 0.5);
     this.night = 1 - THREE.MathUtils.smoothstep(elev, -0.12, 0.12);
     this.uniforms.uNight.value = this.night;
@@ -152,9 +180,11 @@ export class Sky {
     buildingUniforms.uSkyTop.value.copy(k.top);
     buildingUniforms.uSkyHor.value.copy(k.hor);
     buildingUniforms.uSunDir.value.set(Math.cos(a), elev, 0.5).normalize();
-    buildingUniforms.uSunCol.value.copy(k.sun);
+    buildingUniforms.uSunCol.value.copy(k.sun).multiplyScalar(1 - 0.85 * this.overcast);
     buildingUniforms.uTime.value = performance.now() / 1000;
     this.fog.color.copy(k.hor).lerp(k.top, 0.25);
+    this.uniforms.uFogCol.value.copy(this.fog.color);
+    this.uniforms.uMist.value = this.mist;
     this.dome.position.copy(camera.position);
     this.envTimer -= dt;
   }

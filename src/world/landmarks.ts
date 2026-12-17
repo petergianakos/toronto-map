@@ -66,20 +66,6 @@ const cyl = (rt: number, rb: number, h: number, seg: number, x: number, y: numbe
   g.translate(x, y + h / 2, z);
   return paint(g, hex, style);
 };
-/** A steep pyramid / hipped roof on a w x d rectangle. */
-const hipRoof = (w: number, d: number, h: number, x: number, y: number, z: number, hex: string, ridge = 0, style: number = M.COPPER) => {
-  const g = new THREE.BufferGeometry();
-  const r = Math.min(ridge, w * 0.9) / 2;
-  const v = [
-    [-w / 2, 0, -d / 2], [w / 2, 0, -d / 2], [w / 2, 0, d / 2], [-w / 2, 0, d / 2], [-r, h, 0], [r, h, 0],
-  ];
-  const tris = [[0, 4, 1], [1, 4, 5], [1, 5, 2], [2, 5, 3], [3, 5, 4], [3, 4, 0]];
-  const pos: number[] = [];
-  for (const t of tris) for (const i of t) pos.push(v[i][0] + x, v[i][1] + y, v[i][2] + z);
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return paint(g, hex, style);
-};
 /** A prism from a flat (x, z) outline, from y to y + h. */
 const prism = (pts: [number, number][], h: number, y: number, hex: string, style: number) => {
   const sh = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
@@ -88,13 +74,6 @@ const prism = (pts: [number, number][], h: number, y: number, hex: string, style
   g.translate(0, y, 0);
   g.computeVertexNormals();
   return paint(g, hex, style);
-};
-/** A curved slab: part of a ring (inner radius r0, outer r1) from angle a0 to a1, h tall. */
-const arcSlab = (r0: number, r1: number, a0: number, a1: number, h: number, y: number, hex: string, style: number, seg = 16) => {
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= seg; i++) { const a = a0 + ((a1 - a0) * i) / seg; pts.push([Math.cos(a) * r1, Math.sin(a) * r1]); }
-  for (let i = seg; i >= 0; i--) { const a = a0 + ((a1 - a0) * i) / seg; pts.push([Math.cos(a) * r0, Math.sin(a) * r0]); }
-  return prism(pts, h, y, hex, style);
 };
 
 function rectEdges(cx: number, cz: number, w: number, d: number, rot: number): number[] {
@@ -298,74 +277,152 @@ function updateTower(time: number, night: number) {
   });
 }
 
-function rogersCentre(): Part[] {
-  const p: Part[] = [];
-  p.push(cyl(102, 104, 32, 32, 0, 0, 0, '#d9d4c8', M.CONCRETE));
-  const dome = new THREE.SphereGeometry(104, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-  dome.scale(1, 0.34, 1);
-  dome.translate(0, 31, 0);
-  p.push(paint(dome, '#c9cccf', M.CONCRETE));
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    p.push(box(3, 30, 3, Math.cos(a) * 105, 0, Math.sin(a) * 105, '#a8a296', 0, M.CONCRETE));
+/** Split a site into its main outline(s) and its 3D pieces. */
+function split(d: Site): { main: Outline[]; pieces: [string, Outline][] } {
+  return { main: Object.values(d).filter((f) => !f.part), pieces: Object.entries(d).filter(([, f]) => f.part) };
+}
+const only = (pieces: [string, Outline][], keep: (f: Outline, k: string) => boolean): Site => Object.fromEntries(pieces.filter(([k, f]) => keep(f, k)));
+
+function rogersCentre(d: Site): Part[] {
+  // the concrete bowl, the glass-fronted hotel and offices on Front St, and the white retractable roof
+  const { pieces } = split(d);
+  const domeKey = pieces.find(([, f]) => f.rs === 'dome')?.[0];
+  const p = osmPieces(only(pieces, (_, k) => k !== domeKey), { wall: '#cfcac0', roof: '#b9bcbd', copper: '#b9bcbd', style: M.CONCRETE });
+  if (!domeKey) return p;
+  const f = d[domeKey], pts = ring(f.o);
+  const wall = (f.h ?? 86) - (f.rh ?? 54);
+  p.push(slab(pts, wall, 0, '#d6d1c6', M.CONCRETE));
+  // ribbed concrete pilasters all the way round
+  for (const e of faces(pts, 6)) {
+    const n = Math.max(1, Math.round(e.len / 11));
+    const tx = -e.nz, tz = e.nx;
+    for (let i = 0; i < n; i++) {
+      const t = ((i + 0.5) / n - 0.5) * e.len;
+      p.push(box(1.6, wall + 0.6, 1.4, e.x + tx * t + e.nx * 0.6, 0, e.z + tz * t + e.nz * 0.6, '#bdb7ab', Math.atan2(e.nx, e.nz), M.CONCRETE));
+    }
+  }
+  p.push(slab(pts, 1.4, wall, '#e4e0d8', M.CONCRETE)); // the ring beam the roof rides on
+  const rh = f.rh ?? 54, y = wall + 1.4;
+  p.push(apexRoof(pts, y, rh - 1.4, '#e8eaea', M.CONCRETE, true, false, 10));
+  // the four roof panels: seams across the dome, and steel trusses along each panel
+  const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const R = (Math.max(...xs) - Math.min(...xs)) / 2, H = rh - 1.4;
+  for (const s of [-0.55, -0.12, 0.3]) {
+    const zo = s * R, k = Math.sqrt(1 - s * s);
+    const arc = new THREE.TorusGeometry(R * k, 0.5, 4, 32, Math.PI);
+    arc.scale(1, (H * k) / (R * k), 1);
+    arc.translate(cx, y + 0.2, cz + zo);
+    p.push(paint(arc, '#9fa4a6'));
+  }
+  for (let i = -6; i <= 6; i++) {
+    const xo = (i / 7) * R, k = Math.sqrt(1 - (xo / R) ** 2);
+    const arc = new THREE.TorusGeometry(R * k, 0.22, 3, 32, Math.PI);
+    arc.scale(1, (H * k) / (R * k), 1);
+    arc.rotateY(Math.PI / 2);
+    arc.translate(cx + xo, y + 0.15, cz);
+    p.push(paint(arc, '#c3c7c8'));
   }
   return p;
 }
 
-function scotiabankArena(): Part[] {
-  const p: Part[] = [box(150, 26, 110, 0, 0, 0, '#b88a6a', 0, M.RED_BRICK)];
-  const roof = new THREE.CylinderGeometry(70, 70, 150, 12, 1, false, -Math.PI / 4, Math.PI / 2);
-  roof.rotateZ(Math.PI / 2);
-  roof.scale(1, 0.25, 1);
-  roof.translate(0, 26 - 70 * 0.25 * Math.cos(Math.PI / 4), 0);
-  p.push(paint(roof, '#c8ccd2'));
-  p.push(box(60, 22, 6, 0, 0, -58, '#7aa6c8', 0, M.MIRROR)); // glass atrium
-  return p;
-}
-
-function newCityHall(): Part[] {
-  // two curved towers around the saucer-shaped council chamber, on a podium, with Nathan Phillips Square
-  const concrete = '#cfcbc2';
-  const p: Part[] = [];
-  const cz = -20; // towers stand north of the square
-  p.push(box(130, 9, 70, 0, 0, cz, '#bdb8ae', 0, M.CONCRETE)); // podium
-  // west tower (20 floors) and east tower (27 floors): ribbed concrete backs, glass inner faces
-  p.push(arcSlab(52, 58, Math.PI - 0.72, Math.PI + 0.72, 79, 0, concrete, M.CONCRETE).translate(0, 0, cz) as Part);
-  p.push(arcSlab(44, 52, Math.PI - 0.72, Math.PI + 0.72, 79, 0, '#6f8796', M.GLASS).translate(0, 0, cz) as Part);
-  p.push(arcSlab(52, 58, -0.8, 0.8, 99, 0, concrete, M.CONCRETE).translate(0, 0, cz) as Part);
-  p.push(arcSlab(44, 52, -0.8, 0.8, 99, 0, '#6f8796', M.GLASS).translate(0, 0, cz) as Part);
-  // the "saucer"
-  const saucer = new THREE.SphereGeometry(24, 28, 10);
-  saucer.scale(1, 0.3, 1);
-  saucer.translate(0, 15, cz);
-  p.push(paint(saucer, '#e4e0d8', M.CONCRETE), cyl(5, 6, 8, 12, 0, 9, cz, '#bdb8ae', M.CONCRETE));
-  // Nathan Phillips Square: paving, reflecting pool, the three Freedom Arches
-  p.push(box(140, 0.25, 95, 0, 0, 62, '#b9b4aa', 0, M.CONCRETE));
-  p.push(box(64, 0.35, 26, 0, 0, 70, '#2f5c78'));
-  for (const ax of [-22, 0, 22]) {
-    const arc = new THREE.TorusGeometry(13, 0.9, 6, 24, Math.PI);
-    arc.scale(0.85, 1, 1);
-    arc.translate(ax, 0.3, 70);
-    p.push(paint(arc, '#e6e3dc', M.CONCRETE));
+function scotiabankArena(d: Site): Part[] {
+  // the bowl in dark metal under a curved silver roof, wrapped by the 1941 Postal Delivery Building's stone
+  // walls on Bay St and the glass galleria facing Maple Leaf Square
+  const { pieces } = split(d);
+  const stone = only(pieces, (f) => f.bm === 'stone'), rest = only(pieces, (f) => f.bm !== 'stone');
+  const p = osmPieces(rest, { wall: '#2d3236', roof: '#c4c9cd', copper: '#c4c9cd', style: M.PLAIN });
+  p.push(...osmPieces(stone, { wall: '#d9ccb2', roof: '#9a9a96', copper: '#9a9a96', style: M.STONE_HALL, keepWall: true }));
+  for (const f of Object.values(stone)) {
+    // the post office's carved stone frieze along the top
+    const pts = ring(f.o);
+    p.push(slab(pts, 1.2, (f.h ?? 12) - 1.6, '#e6dcc8', M.STONE));
   }
   return p;
 }
 
-function royalYork(): Part[] {
-  // château-style hotel: stone wings stepping up to a central block with steep green roofs
-  const stone = '#c4b08e', copper = '#5f8f7c';
-  const p: Part[] = [
-    box(110, 30, 60, 0, 0, 0, stone, 0, M.STONE_WIN),
-    box(64, 62, 34, 0, 0, 6, stone, 0, M.STONE_WIN),
-    box(22, 74, 38, -26, 0, 6, stone, 0, M.STONE_WIN),
-    box(22, 74, 38, 26, 0, 6, stone, 0, M.STONE_WIN),
-    box(28, 92, 30, 0, 0, 6, stone, 0, M.STONE_WIN),
-    hipRoof(110, 60, 8, 0, 30, 0, '#58645f', 60),
-    hipRoof(22, 38, 14, -26, 74, 6, copper),
-    hipRoof(22, 38, 14, 26, 74, 6, copper),
-    hipRoof(28, 30, 26, 0, 92, 6, copper, 8),
-    box(5, 6, 5, 0, 115, 6, copper, 0, M.COPPER),
-  ];
+/** Blocky 3D letters (T, O, R, N) for the TORONTO sign: a list of [x0, y0, x1, y1] bars, letter 2 wide × 3 tall. */
+const GLYPH: Record<string, number[][]> = {
+  T: [[0, 2.55, 2, 3], [0.75, 0, 1.25, 2.55]],
+  O: [[0, 0, 0.5, 3], [1.5, 0, 2, 3], [0.5, 0, 1.5, 0.45], [0.5, 2.55, 1.5, 3]],
+  R: [[0, 0, 0.5, 3], [0.5, 2.55, 1.6, 3], [0.5, 1.3, 1.6, 1.75], [1.5, 1.6, 2, 2.75], [1.4, 0, 1.95, 1.3]],
+  N: [[0, 0, 0.5, 3], [1.5, 0, 2, 3], [0.5, 2.1, 0.95, 2.6], [0.8, 1.3, 1.2, 2.2], [1.05, 0.4, 1.5, 1.3]],
+};
+function torontoSign(x: number, z: number): Part[] {
+  const out: Part[] = [];
+  const word = 'TORONTO', w = 2.6;
+  word.split('').forEach((ch, i) => {
+    const ox = x + (i - (word.length - 1) / 2) * w - 1;
+    for (const [a, b, c, e] of GLYPH[ch]) out.push(box(c - a, e - b, 0.7, ox + (a + c) / 2, 0.4 + b, z, '#f2f0ea', 0, M.LIT_CONCRETE));
+  });
+  out.push(box(word.length * w + 1, 0.4, 1.4, x, 0, z, '#6d6a64', 0, M.CONCRETE));
+  return out;
+}
+
+function newCityHall(d: Site): Part[] {
+  // Viljo Revell's two curved towers (ribbed concrete backs, glass faces) cupping the council chamber "saucer",
+  // on the podium, with Nathan Phillips Square, its pool and three Freedom Arches in front
+  const { main, pieces } = split(d);
+  const chamberKey = pieces.find(([, f]) => f.rs === 'dome')?.[0];
+  const towers = only(pieces, (f, k) => k !== chamberKey && (f.h ?? 0) > 20);
+  const small = only(pieces, (f, k) => k !== chamberKey && (f.h ?? 0) <= 20);
+  const p: Part[] = [];
+  // the square first, under everything: paving between the podium and Queen St
+  p.push(slab([[-86, -2], [54, -2], [54, 176], [-86, 176]], 0.14, 0, '#bfbab0', M.CONCRETE));
+  for (const f of main) {
+    const pts = ring(f.o);
+    p.push(slab(pts, (f.h ?? 8) - 1.2, 0, '#c9c4ba', M.CONCRETE), slab(pts, 1.2, (f.h ?? 8) - 1.2, '#e1ddd4', M.CONCRETE));
+    p.push(slab(shrink(pts, 1.5), 0.5, f.h ?? 8, '#7d8a62', M.CONCRETE)); // the podium roof garden
+  }
+  p.push(...osmPieces(towers, { wall: '#d3cfc6', roof: '#8d8f8e', copper: '#8d8f8e', style: M.CONCRETE }));
+  p.push(...osmPieces(small, { wall: '#c9c4ba', roof: '#8d8f8e', copper: '#8d8f8e', style: M.CONCRETE }));
+  if (chamberKey) {
+    // the saucer: a shallow bowl underneath, a white dome on top, on its single column
+    const f = d[chamberKey], pts = ring(f.o);
+    const r = roundness(pts).r, cx = centroidOf(pts, 0), cz = centroidOf(pts, 1);
+    const lathe = new THREE.LatheGeometry([
+      new THREE.Vector2(0.01, 13.2), new THREE.Vector2(r * 0.5, 13.6), new THREE.Vector2(r * 0.85, 15), new THREE.Vector2(r, 17.4),
+      new THREE.Vector2(r * 0.97, 18.4), new THREE.Vector2(r * 0.8, 21), new THREE.Vector2(r * 0.5, 23.6), new THREE.Vector2(0.01, 25),
+    ].reverse(), 40);
+    lathe.translate(cx, 0, cz);
+    p.push(paint(lathe, '#ebe8e1', M.CONCRETE));
+  }
+  // Nathan Phillips Square: the reflecting pool (a skating rink in winter), its three arches, the TORONTO sign
+  p.push(slab([[-40, 95], [14, 95], [14, 126], [-40, 126]], 0.5, 0, '#d8d4cc', M.CONCRETE));
+  p.push(slab([[-39, 96], [13, 96], [13, 125], [-39, 125]], 0.08, 0.45, '#3e6f86', M.MIRROR));
+  for (const ax of [-29, -13, 3]) {
+    // the three Freedom Arches stand in a row along the pool
+    const arc = new THREE.TorusGeometry(7.6, 0.45, 6, 28, Math.PI);
+    arc.scale(1, 1.25, 1);
+    arc.translate(ax, 0.5, 110.5);
+    p.push(paint(arc, '#eeece6', M.CONCRETE));
+  }
+  p.push(...torontoSign(-13, 131));
+  return p;
+}
+
+function royalYork(d: Site): Part[] {
+  // the 1929 château hotel: pale limestone stepping up in setbacks to a steep green copper roof and lantern
+  const { main, pieces } = split(d);
+  const look = { wall: '#d8cbb0', roof: '#7d817c', copper: '#4f8a72', style: M.STONE_HALL, keepWall: true };
+  const p = osmPieces(only(pieces, () => true), look);
+  for (const f of main) {
+    const pts = ring(f.o), top = f.h ?? 67, bottom = f.mh ?? 25;
+    p.push(slab(pts, top - bottom, bottom, look.wall, look.style));
+    // a copper mansard and a stone cornice round the top of the main block
+    p.push(slab(pts, 0.8, top - 0.8, '#e6dcc6', M.STONE));
+    p.push(apexRoof(pts, top, 4.5, look.copper, M.COPPER));
+  }
+  for (const [, f] of pieces) {
+    if ((f.mh ?? 0) >= 60 && f.rs !== 'hipped') {
+      const pts = ring(f.o);
+      p.push(slab(pts, 0.7, (f.h ?? 0) - 0.7, '#e6dcc6', M.STONE));
+    }
+    if (f.rs === 'flat' && (f.mh ?? 0) > 100) {
+      // the lantern on the peak carries a short copper spire
+      p.push(cyl(0.1, 0.9, 6, 6, centroidOf(ring(f.o), 0), f.h ?? 114, centroidOf(ring(f.o), 1), look.copper, M.COPPER));
+    }
+  }
   return p;
 }
 
@@ -753,7 +810,7 @@ function slopedPrism(pts: Pt[], bottom: number, top: number, rh: number, rd: num
   return paint(g, hex, style);
 }
 /** A roof rising from every edge of an outline to one apex (pyramid, or a cone on a round tower). */
-function apexRoof(pts: Pt[], y: number, h: number, hex: string, style: number, dome = false, barrel = false): Part {
+function apexRoof(pts: Pt[], y: number, h: number, hex: string, style: number, dome = false, barrel = false, nr = 4): Part {
   let cx = 0, cz = 0;
   for (const [x, z] of pts) { cx += x; cz += z; }
   cx /= pts.length; cz /= pts.length;
@@ -773,7 +830,7 @@ function apexRoof(pts: Pt[], y: number, h: number, hex: string, style: number, d
   const n = pts.length;
   const ccw = pts.reduce((a, [x, z], i) => a + (pts[(i + 1) % n][0] - x) * (pts[(i + 1) % n][1] + z), 0) > 0;
   const pos: number[] = [];
-  const rings = dome ? 4 : 1;
+  const rings = dome ? nr : 1;
   for (let k = 0; k < rings; k++) {
     // dome: stacked rings pulled in along a quarter circle
     const a0 = (k / rings) * Math.PI / 2, a1 = ((k + 1) / rings) * Math.PI / 2;
@@ -1133,11 +1190,8 @@ function rom(d: Site): Part[] {
 const BUILDERS: Record<string, { parts: (d: Site) => Part[]; edges: (x: number, z: number, d: Site) => number[] }> = {
   'cn-tower': { parts: cnTower, edges: cnEdges },
   'old-city-hall': { parts: oldCityHall, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
-  'city-hall': {
-    parts: newCityHall,
-    edges: (x, z) => [...rectEdges(...local(x, z, 0, -20), 130, 70, GRID), ...rectEdges(...local(x, z, -55, -20), 14, 80, GRID), ...rectEdges(...local(x, z, 55, -20), 14, 90, GRID)],
-  },
-  'royal-york': { parts: royalYork, edges: (x, z) => rectEdges(x, z, 110, 60, GRID) },
+  'city-hall': { parts: newCityHall, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
+  'royal-york': { parts: royalYork, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
   gooderham: { parts: gooderham, edges: (x, z) => rectEdges(x, z, 34, 16, GRID) },
   'royal-bank-plaza': { parts: royalBankPlaza, edges: (x, z) => [...circleEdges(...local(x, z, -12, 32), 26, 6), ...circleEdges(...local(x, z, 14, -34), 22, 6)] },
   'yonge-dundas': {
@@ -1150,14 +1204,14 @@ const BUILDERS: Record<string, { parts: (d: Site) => Part[]; edges: (x: number, 
       ...rectEdges(...local(x, z, 35, 57.5), 44, 20, GRID),
     ],
   },
-  'rogers-centre': { parts: rogersCentre, edges: (x, z) => circleEdges(x, z, 106, 24) },
+  'rogers-centre': { parts: rogersCentre, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
   'union-station': {
     parts: unionStation,
     // the head house only: Bay and York Streets run under the train shed
     edges: (x, z, d) => (Object.values(d).some((f) => f.h === 17) ? Object.values(d).filter((f) => f.h === 17 && !f.mh).flatMap((f) => outlineEdges(x, z, f.o)) : rectEdges(x, z, 230, 50, GRID)),
   },
   'st-lawrence': { parts: stLawrence, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
-  'scotiabank-arena': { parts: scotiabankArena, edges: (x, z) => rectEdges(x, z, 150, 110, GRID) },
+  'scotiabank-arena': { parts: scotiabankArena, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
   nycc: { parts: melLastman, edges: (x, z) => rectEdges(...local(x, z, -55, -10), 70, 50, GRID) },
   yorkdale: {
     parts: yorkdale,

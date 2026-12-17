@@ -17,7 +17,7 @@ function texturedGround(mat: THREE.MeshLambertMaterial, fixedSurf?: number) {
     groundUniforms.uGroundN.value = textures.groundN;
     Object.assign(shader.uniforms, groundUniforms);
     const b = buildingUniforms;
-    Object.assign(shader.uniforms, { uTime: b.uTime, uNight: b.uNight, uSkyTop: b.uSkyTop, uSkyHor: b.uSkyHor, uSunDir: b.uSunDir, uSunCol: b.uSunCol });
+    Object.assign(shader.uniforms, { uWet: b.uWet, uRain: b.uRain, uSnow: b.uSnow, uTime: b.uTime, uNight: b.uNight, uSkyTop: b.uSkyTop, uSkyHor: b.uSkyHor, uSunDir: b.uSunDir, uSunCol: b.uSunCol });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float style;
@@ -34,6 +34,7 @@ uniform sampler2D uGround;
 uniform sampler2D uGroundN;
 uniform float uGroundSize[4];
 uniform float uTime; uniform float uNight;
+uniform float uWet; uniform float uRain; uniform float uSnow;
 uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uSunDir; uniform vec3 uSunCol;
 vec3 bumpN = vec3(0.0);
 vec3 waterGlow = vec3(0.0);
@@ -117,6 +118,39 @@ vec3 groundTex(float cell, vec2 p) {
       diffuseColor.rgb = mix(lawn, pave, paved);
       bumpN = normalize(mix(n0, bumpN, paved));
     } else diffuseColor.rgb = lawn;
+  }
+  if (s != 5.0 && uWet > 0.01) {
+    // wet streets: darker, with a sheen of reflected sky and puddles that ripple in the rain
+    float hard = (s == 1.0 || s == 2.0 || s == 6.0 || s == 7.0) ? 1.0 : (s == 8.0 ? 0.55 : 0.2);
+    float puddle = smoothstep(0.58, 0.8, vnoise(p / 3.3) * 0.7 + vnoise(p / 0.8) * 0.3) * hard * uWet;
+    float w = uWet * hard;
+    diffuseColor.rgb *= 1.0 - 0.5 * w - 0.25 * puddle;
+    vec3 N = vec3(0.0, 1.0, 0.0);
+    if (uRain > 0.01) {
+      // raindrop rings: noise flickering fast in time
+      float rx = vnoise(p * 5.0 + uTime * vec2(4.1, -3.3)) - 0.5, rz = vnoise(p * 5.0 + vec2(17.0) - uTime * vec2(3.7, 4.3)) - 0.5;
+      float pm = smoothstep(0.05, 0.3, puddle) * uRain * 0.2;
+      N = normalize(vec3(rx * pm, 1.0, rz * pm));
+    }
+    vec3 V = normalize(cameraPosition - vWPos);
+    vec3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), 5.0);
+    vec3 sky = mix(uSkyHor, uSkyTop, pow(R.y, 0.5));
+    float sd = max(dot(R, normalize(uSunDir)), 0.0);
+    // at night the wet street glows with the orange of the street lights and the city
+    vec3 refl = sky * (1.0 - uNight * 0.5) + uSunCol * pow(sd, 160.0) * 3.0 * (1.0 - uNight) + vec3(1.0, 0.6, 0.28) * 0.1 * uNight;
+    waterGlow += refl * fres * (w * 0.16 + puddle * 0.6);
+    if (puddle > 0.35) bumpN = N;
+  }
+  if (s != 5.0 && uSnow > 0.01) {
+    // snow: deep on lawns and sidewalks; on roads, grey slush with the lanes partly showing through
+    float n = vnoise(p / 2.1) * 0.6 + vnoise(p * 1.9) * 0.4;
+    bool road = s == 1.0 || s == 7.0;
+    float cover = road ? 0.25 + 0.5 * smoothstep(0.35, 0.75, n) : 0.97;
+    vec3 snow = road ? vec3(0.62, 0.63, 0.66) * (0.85 + 0.25 * n) : vec3(0.88, 0.9, 0.95) * (0.93 + 0.08 * n);
+    diffuseColor.rgb = mix(diffuseColor.rgb, snow, uSnow * cover);
+    if (!road) bumpN = normalize(mix(bumpN == vec3(0.0) ? vec3(0.0, 1.0, 0.0) : bumpN, vec3(0.0, 1.0, 0.0), uSnow * 0.8));
   }
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
