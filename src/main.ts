@@ -262,6 +262,7 @@ async function boot() {
         }
       }
     } catch (e) { oops('traffic', e); }
+    car.heal();
     // sound: the car, its crashes, and what's happening in traffic around it
     try {
       camera.getWorldDirection(camDir);
