@@ -99,7 +99,7 @@ for (const l of LANDMARKS) {
     site[k] = {
       name: t.name, o: rel(outer[0]), i: inner.map(rel),
       h: num(t.height) ?? (((num(t['building:levels']) ?? NaN) * 3.4) || undefined), mh: num(t.min_height) ?? (((num(t['building:min_level']) ?? 0) * 3.4) || undefined), rh: num(t['roof:height']), rd: num(t['roof:direction']),
-      rs: t['roof:shape'], bc: t['building:colour'], rc: t['roof:colour'], rm: t['roof:material'], bm: t['building:material'],
+      rs: t['roof:shape'], bp: ['yes', 'no', undefined].includes(t['building:part']) ? undefined : t['building:part'], ro: t['roof:orientation'], bc: t['building:colour'], rc: t['roof:colour'], rm: t['roof:material'], bm: t['building:material'],
       part: k !== l.osm[0] && !!t['building:part'] ? 1 : undefined,
     };
   }

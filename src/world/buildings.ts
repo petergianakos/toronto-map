@@ -95,10 +95,13 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
     .replace('#include <color_fragment>', `#include <color_fragment>
 {
   float st = floor(vStyle + 0.5);
+  // 245: stone with windows all the way down (grand old halls have no shop fronts)
+  float noShop = st == 245.0 ? 1.0 : 0.0;
+  if (noShop > 0.5) st = 5.0;
   if (st < 7.5) {
     float s = st;
     // ground-floor shops on main-street buildings
-    if (vWPos.y < 4.6 && vFuv.y < 4.6 && (s == 1.0 || s == 2.0 || s == 5.0 || s == 6.0)) s = 7.0;
+    if (noShop < 0.5 && vWPos.y < 4.6 && vFuv.y < 4.6 && (s == 1.0 || s == 2.0 || s == 5.0 || s == 6.0)) s = 7.0;
     vec2 bay = uBays[int(s)];
     vec2 cu = vec2(vFuv.x / bay.x, (vFuv.y - (s == 7.0 ? 0.0 : 0.3)) / bay.y);
     vec2 cellOrigin = vec2(mod(s, 4.0), floor(s / 4.0));

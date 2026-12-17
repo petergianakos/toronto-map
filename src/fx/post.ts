@@ -28,6 +28,20 @@ const GradeShader = {
     }`,
 };
 
+// A broken pixel (not-a-number or infinite) would be smeared over the whole screen by the bloom blur,
+// turning the picture black: swap any such pixel for black and cap very bright ones first.
+const SafeShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      bool ok = c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0 && c.r < 1e4 && c.g < 1e4 && c.b < 1e4;
+      gl_FragColor = ok ? vec4(min(c.rgb, vec3(48.0)), c.a) : vec4(0.0, 0.0, 0.0, 1.0);
+    }`,
+};
+
 export class Post {
   readonly composer: EffectComposer;
   readonly bloom: UnrealBloomPass;
@@ -45,6 +59,7 @@ export class Post {
       color: new THREE.Color(0, 0, 0),
     });
     this.composer.addPass(this.ao);
+    this.composer.addPass(new ShaderPass(SafeShader));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.35, 0.9);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
