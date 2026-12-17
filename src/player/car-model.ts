@@ -1,7 +1,7 @@
 // The player's car: a rounded four-door hatch built from side profiles, glossy clear-coated paint,
 // tinted glass, real wheels in proper arches (front ones steer, all of them spin), lights that glow.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const L = 4.4; // length (−z is the front)
 
@@ -64,8 +64,8 @@ function sculpt(g: THREE.BufferGeometry, cabin: boolean, belt = 0.95) {
     }
     p.setX(i, x * f);
   }
-  g.computeVertexNormals();
-  return g;
+  // smooth shading across the panels, keeping sharp creases where surfaces meet at an angle
+  return toCreasedNormals(g, Math.PI / 5);
 }
 
 function wheel(paint: THREE.Material, tyreMat: THREE.Material, rimMat: THREE.Material) {

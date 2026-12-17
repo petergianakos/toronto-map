@@ -11,6 +11,7 @@ import { ChaseCamera } from './player/camera';
 import { input, onKey, updateInput } from './player/input';
 import { Sky } from './fx/sky';
 import { Post } from './fx/post';
+import { ReflectionProbe } from './fx/probe';
 import { Quality, type QualityLevel } from './fx/quality';
 import { Hud, placeAt } from './ui/hud';
 import { MapRenderer, Minimap, FullMap } from './ui/minimap';
@@ -157,6 +158,10 @@ async function boot() {
   chase.snap(car);
 
   // ---- main loop ----
+  // live reflections of the surroundings on the player's car (medium and high quality)
+  const probe = new ReflectionProbe();
+  const probeAt = new THREE.Vector3();
+  let probeOn = false;
   const clock = new THREE.Clock();
   let fps = 60;
   const focus = new THREE.Vector3();
@@ -180,6 +185,7 @@ async function boot() {
     sky.update(dt, camera, focus);
     updateLandmarks(performance.now() / 1000, sky.night);
     sky.updateEnv(renderer);
+    if ((quality.level > 0) !== probeOn) { probeOn = !probeOn; probe.attach(car.group, probeOn); }
     {
       props.update(fx, fz, sky.night, performance.now() / 1000);
       camera.getWorldDirection(camDir);
@@ -201,6 +207,8 @@ async function boot() {
     }
     buildingUniforms.uSky.value.copy(sky.fog.color);
     post.render(sky.night);
+    // refresh the car's reflections after the frame (rendering it mid-frame upsets the occlusion pass)
+    if (probeOn) probe.update(dt, renderer, scene, probeAt.set(car.pos.x, (car.y || 0) + 1.1, car.pos.y), car.group, sky.dome);
     hud.update(car.speed, sky.clock, fps);
     minimap.update(performance.now(), fx, fz, chase.free ? 0 : car.heading);
     placeTimer -= dt;
@@ -210,7 +218,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post };
+  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe };
 }
 
 boot();

@@ -195,7 +195,9 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
         float shelf = floor(hit.y / 0.42);
         vec3 goods = 0.5 + 0.5 * cos(6.2831 * (h21(vec2(floor(along * 2.2), shelf) + shop * 7.0) + vec3(0.0, 0.33, 0.67)));
         float stocked = step(hit.y, 2.7) * step(0.35, hit.y) * step(0.1, fract(hit.y / 0.42)) * step(0.25, h21(vec2(floor(along * 2.2) + 3.0, shelf) + shop));
-        shopIn = mix(mix(vec3(0.6, 0.58, 0.55), hue, 0.18), mix(goods, vec3(0.5), 0.35) * 0.7, stocked);
+        // goods only up close: from a distance they blur into the shelf colour instead of a mosaic
+        stocked *= 1.0 - smoothstep(0.08, 0.3, fwidth(vFuv.x) * 2.2);
+        shopIn = mix(mix(vec3(0.6, 0.58, 0.55), hue, 0.18), mix(goods, vec3(0.5), 0.5) * 0.7, stocked);
         shopIn *= (tr == tz ? 1.0 : 0.7) * (0.8 + 0.2 * step(0.1, fract(hit.y / 0.42)));
       }
       shopIn *= mix(1.0, 0.6, clamp(hit.z / D, 0.0, 1.0)) * 0.32;
