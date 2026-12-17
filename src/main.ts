@@ -13,8 +13,9 @@ import { Sky } from './fx/sky';
 import { Post } from './fx/post';
 import { ReflectionProbe } from './fx/probe';
 import { Quality, type QualityLevel } from './fx/quality';
-import { Hud, placeAt } from './ui/hud';
-import { MapRenderer, Minimap, FullMap } from './ui/minimap';
+import { Hud } from './ui/hud';
+import { MapPainter, Minimap, FullMap, Nav } from './ui/minimap';
+import { MapData } from './ui/mapdata';
 import { createTouchControls, isTouchDevice } from './ui/touch';
 import { Settings } from './ui/settings';
 import { loadTextures } from './world/materials';
@@ -40,6 +41,14 @@ async function boot() {
   } catch {
     loaderStatus.innerHTML = 'Map data is missing.<br>Run <code>npm run fetch</code> then <code>npm run bake</code>.';
     return;
+  }
+  // streets, names and connections for the map and GPS
+  let mapData: MapData;
+  try {
+    const res = await fetch(`${BASE}map.json`);
+    mapData = new MapData(await res.json(), index.places);
+  } catch {
+    mapData = new MapData({ names: [], nodes: [], ways: [], areas: [], pois: [] }, index.places);
   }
   loaderFill.style.width = '10%';
 
@@ -68,12 +77,20 @@ async function boot() {
   const chase = new ChaseCamera(camera, renderer.domElement);
   const post = new Post(renderer, scene, camera);
   const hud = new Hud(document.body);
-  const mapRenderer = new MapRenderer(index, streamer);
-  const minimap = new Minimap(mapRenderer, document.body);
+  const painter = new MapPainter(mapData, index.lake);
+  const nav = new Nav(mapData);
+  const minimap = new Minimap(painter, nav, document.body);
+  /** Nearest ordinary street (not a highway or ramp) and its direction. */
+  const nearestRoad = (x: number, z: number) => {
+    const s = mapData.nearest(x, z, 600, (s) => s.cls >= 1 && s.cls <= 5);
+    if (!s) return null;
+    const p = mapData.streets[s.street].pts;
+    return { x: s.x, z: s.z, heading: Math.atan2(p[s.seg * 2 + 2] - p[s.seg * 2], -(p[s.seg * 2 + 3] - p[s.seg * 2 + 1])) };
+  };
 
   const [sx, sz] = project(START.lat, START.lon);
   car.place(sx, sz, START.heading);
-  const startRoad = mapRenderer.nearestRoad(sx, sz);
+  const startRoad = nearestRoad(sx, sz);
   if (startRoad && Math.hypot(startRoad.x - sx, startRoad.z - sz) < 60) {
     // keep pointing up Yonge, whichever way the road segment was drawn
     const flip = Math.cos(startRoad.heading - START.heading) < 0 ? Math.PI : 0;
@@ -81,13 +98,14 @@ async function boot() {
   }
 
   const teleport = (x: number, z: number) => {
-    const snap = mapRenderer.nearestRoad(x, z);
+    const snap = nearestRoad(x, z);
     if (snap) car.place(snap.x, snap.z, snap.heading);
     else car.place(x, z, car.heading);
     streamer.update(car.pos.x, car.pos.y, true);
     chase.snap(car);
+    nav.reroute(car.pos.x, car.pos.y);
   };
-  const fullmap = new FullMap(mapRenderer, document.body, teleport);
+  const fullmap = new FullMap(painter, nav, document.body, teleport);
   const toggleMap = () => fullmap.toggle({ x: car.pos.x, z: car.pos.y, heading: car.heading });
   const cycleCam = () => hud.toast(chase.cycle());
   const fastTime = () => {
@@ -210,9 +228,10 @@ async function boot() {
     // refresh the car's reflections after the frame (rendering it mid-frame upsets the occlusion pass)
     if (probeOn) probe.update(dt, renderer, scene, probeAt.set(car.pos.x, (car.y || 0) + 1.1, car.pos.y), car.group, sky.dome);
     hud.update(car.speed, sky.clock, fps);
-    minimap.update(performance.now(), fx, fz, chase.free ? 0 : car.heading);
+    minimap.update(performance.now(), fx, fz, chase.free ? 0 : car.heading, car.speed, sky.clock);
+    if (nav.update(fx, fz)) hud.toast('You have arrived 🏁');
     placeTimer -= dt;
-    if (placeTimer <= 0) { placeTimer = 1; hud.setPlace(placeAt(index.places, fx, fz)); }
+    if (placeTimer <= 0) { placeTimer = 1; hud.setPlace(mapData.placeName(fx, fz)); }
     requestAnimationFrame(loop);
   };
   loop();

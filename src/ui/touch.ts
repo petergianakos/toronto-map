@@ -60,7 +60,8 @@ export function createTouchControls(parent: HTMLElement, actions: { map: () => v
     b.addEventListener('lostpointercapture', off);
   });
   root.querySelectorAll<HTMLElement>('[data-a]').forEach((b) => {
-    b.addEventListener('click', () => actions[b.dataset.a as 'map' | 'cam' | 'time' | 'settings']());
+    // touchstart is cancelled below (no page zoom), so taps never become clicks: act on finger-up
+    b.addEventListener('pointerup', (e) => { e.preventDefault(); actions[b.dataset.a as 'map' | 'cam' | 'time' | 'settings'](); });
   });
   // stop the page from scrolling or zooming while playing
   root.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
