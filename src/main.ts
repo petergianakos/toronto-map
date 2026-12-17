@@ -22,6 +22,8 @@ import { MapPainter, Minimap, FullMap, Nav } from './ui/minimap';
 import { MapData } from './ui/mapdata';
 import { createTouchControls, isTouchDevice } from './ui/touch';
 import { Settings } from './ui/settings';
+import { Radio, renderPreview } from './audio/radio';
+import { NowPlaying } from './ui/nowplaying';
 import { loadTextures } from './world/materials';
 import { Props } from './world/props';
 import { Traffic } from './world/traffic';
@@ -134,7 +136,7 @@ async function boot() {
   onKey('KeyF', () => hud.toast(chase.toggleFree(car) ? 'Free-fly camera (drag to look, Q/E down/up)' : 'Back in the car'));
   onKey('Escape', () => fullmap.open && fullmap.toggle());
   if (isTouchDevice()) setupFullscreen(document.body);
-  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, reset: resetCar, garage: () => garage.toggle(), time: fastTime, settings: () => settings.toggle() });
+  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, reset: resetCar, garage: () => garage.toggle(), radio: () => radio.next(), time: fastTime, settings: () => settings.toggle() });
 
   const sound = new Sound();
   // try other engine sounds with ?engine=i4 / i6 / ev in the address (one per car later)
@@ -148,7 +150,14 @@ async function boot() {
     hud.toast(c.name);
   });
   onKey('KeyG', () => garage.toggle());
+  // the car radio: T (or the radio button) changes station
+  const radio = new Radio(sound);
+  const nowPlaying = new NowPlaying(() => radio.next());
+  radio.onNowPlaying = (a, b) => nowPlaying.show(a, b);
+  onKey('KeyT', () => radio.next());
   const settings = new Settings({
+    getRadio: () => radio.level,
+    setRadio: (level) => radio.setLevel(level),
     getSound: () => sound.level,
     setSound: (level) => sound.setLevel(level),
     getQuality: () => (quality.auto ? 'auto' : quality.current.name),
@@ -304,7 +313,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, garage, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe, sound };
+  (window as any).__game = { car, garage, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe, sound, radio, renderPreview };
 }
 
 boot();
