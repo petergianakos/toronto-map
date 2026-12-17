@@ -112,18 +112,27 @@ async function boot() {
   };
   const fullmap = new FullMap(painter, nav, document.body, teleport);
   const toggleMap = () => fullmap.toggle({ x: car.pos.x, z: car.pos.y, heading: car.heading });
+  // back onto the nearest road, facing along it (R key, or the ↺ button on phones)
+  const resetCar = () => {
+    const snap = nearestRoad(car.pos.x + car.forward.x * -4, car.pos.y + car.forward.y * -4);
+    if (snap) car.place(snap.x, snap.z, snap.heading);
+    else car.place(car.pos.x, car.pos.y, car.heading);
+    chase.snap(car);
+    hud.toast('Back on the road');
+  };
   const cycleCam = () => hud.toast(chase.cycle());
   const fastTime = () => {
     sky.speed = sky.speed === 1 ? 30 : 1;
     hud.toast(sky.speed === 1 ? 'Normal time' : 'Fast time ⏩');
   };
   onKey('KeyC', cycleCam);
+  onKey('KeyR', resetCar);
   onKey('KeyM', toggleMap);
   onKey('KeyN', fastTime);
   onKey('KeyF', () => hud.toast(chase.toggleFree(car) ? 'Free-fly camera (drag to look, Q/E down/up)' : 'Back in the car'));
   onKey('Escape', () => fullmap.open && fullmap.toggle());
   if (isTouchDevice()) setupFullscreen(document.body);
-  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, time: fastTime, settings: () => settings.toggle() });
+  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, reset: resetCar, time: fastTime, settings: () => settings.toggle() });
 
   const sound = new Sound();
   // try other engine sounds with ?engine=i4 / i6 / ev in the address (one per car later)
@@ -196,7 +205,19 @@ async function boot() {
   const focus = new THREE.Vector3();
   const camDir = new THREE.Vector3();
   let placeTimer = 0;
+  let stuckTime = 0;
+  let lastErr = 0;
+  // if something goes wrong in one frame, say so briefly and keep the game running instead of freezing
+  const oops = (where: string, e: unknown) => {
+    console.error(where, e);
+    const now = performance.now();
+    if (now - lastErr > 10000) { lastErr = now; hud.toast(`Glitch in ${where}: ${String((e as Error)?.message ?? e).slice(0, 60)}`); }
+  };
   const loop = () => {
+    requestAnimationFrame(loop);
+    try { frame(); } catch (e) { oops('game', e); }
+  };
+  const frame = () => {
     const raw = clock.getDelta();
     const dt = Math.min(raw, 1 / 20);
     fps += (1 / Math.max(raw, 1e-3) - fps) * 0.05;
@@ -204,6 +225,10 @@ async function boot() {
     updateInput(dt);
     if (fullmap.open) { input.throttle = 0; }
     car.update(dt, sky.night);
+    // wedged against something with the pedal down for a few seconds: pop back onto the nearest road
+    const pushing = input.throttle !== 0 && !fullmap.open && !chase.free;
+    stuckTime = pushing && car.speed < 0.6 ? stuckTime + dt : 0;
+    if (stuckTime > 3) { stuckTime = 0; resetCar(); }
     if (car.bump > 6) chase.shake = Math.min(0.8, car.bump * 0.04);
     chase.update(car, dt);
     const fx = chase.free ? camera.position.x : car.pos.x, fz = chase.free ? camera.position.z : car.pos.y;
@@ -215,7 +240,7 @@ async function boot() {
     updateLandmarks(performance.now() / 1000, sky.night);
     sky.updateEnv(renderer);
     if ((quality.level > 0) !== probeOn) { probeOn = !probeOn; probe.attach(car.group, probeOn); }
-    {
+    try {
       props.update(fx, fz, sky.night, performance.now() / 1000);
       camera.getWorldDirection(camDir);
       traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
@@ -236,9 +261,9 @@ async function boot() {
           chase.shake = Math.max(chase.shake, Math.min(1.2, -into * 0.06));
         }
       }
-    }
+    } catch (e) { oops('traffic', e); }
     // sound: the car, its crashes, and what's happening in traffic around it
-    {
+    try {
       camera.getWorldDirection(camDir);
       const l = { x: camera.position.x, z: camera.position.z, rx: -camDir.z, rz: camDir.x };
       const rl = Math.hypot(l.rx, l.rz) || 1;
@@ -252,8 +277,8 @@ async function boot() {
         if (e.kind === 'crash') sound.crash(e.power, e.x, e.z, l, e.pitch);
         else sound.honk(e.x, e.z, l, e.pitch, e.power);
       }
-      traffic.events.length = 0;
-    }
+    } catch (e) { oops('sound', e); }
+    traffic.events.length = 0;
     buildingUniforms.uSky.value.copy(sky.fog.color);
     post.render(sky.night);
     // refresh the car's reflections after the frame (rendering it mid-frame upsets the occlusion pass)
@@ -263,7 +288,6 @@ async function boot() {
     if (nav.update(fx, fz)) hud.toast('You have arrived 🏁');
     placeTimer -= dt;
     if (placeTimer <= 0) { placeTimer = 1; hud.setPlace(mapData.placeName(fx, fz)); }
-    requestAnimationFrame(loop);
   };
   loop();
 

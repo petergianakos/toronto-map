@@ -82,8 +82,17 @@ export class Car {
     this.sync();
   }
 
+  private good = { x: 0, z: 0, heading: 0, ok: false };
+
   update(dt: number, night: number) {
     this.bump = 0;
+    // safety net: if the maths ever goes bad (a number becomes invalid), put the car back where it last was fine
+    if (!Number.isFinite(this.pos.x + this.pos.y + this.vel.x + this.vel.y + this.heading + this.yawRate)) {
+      if (this.good.ok) { this.pos.set(this.good.x, this.good.z); this.heading = this.good.heading; }
+      this.vel.set(0, 0); this.yawRate = 0;
+    } else {
+      this.good.x = this.pos.x; this.good.z = this.pos.y; this.good.heading = this.heading; this.good.ok = true;
+    }
     if (this.frozen) { this.sync(); return; }
     if (this.ground && Number.isNaN(this.y)) {
       // waiting for the real ground to stream in under us
@@ -117,7 +126,7 @@ export class Car {
       }
     } else if (thr < 0) {
       if (vf > 0.5) vf -= BRAKE * dt;
-      else vf = Math.max(-REVERSE_MAX, vf - 7 * dt);
+      else vf = Math.max(-REVERSE_MAX, vf - 9 * dt);
     } else {
       vf -= Math.sign(vf) * Math.min(Math.abs(vf), 2.2 * dt);
     }
