@@ -11,6 +11,8 @@ export function createTouchControls(parent: HTMLElement, actions: { map: () => v
   root.innerHTML = `
     <div class="stick"><div class="knob"></div></div>
     <div class="pedals">
+      <button class="btn boost" data-k="boost">BOOST</button>
+      <button class="btn horn" data-k="horn">HORN</button>
       <button class="btn drift" data-k="drift">DRIFT</button>
       <button class="btn brake" data-k="brake">BRAKE</button>
       <button class="btn gas" data-k="gas">GAS</button>
@@ -51,7 +53,7 @@ export function createTouchControls(parent: HTMLElement, actions: { map: () => v
 
   // hold buttons
   root.querySelectorAll<HTMLElement>('[data-k]').forEach((b) => {
-    const k = b.dataset.k as 'gas' | 'brake' | 'drift';
+    const k = b.dataset.k as 'gas' | 'brake' | 'drift' | 'boost' | 'horn';
     const on = (e: PointerEvent) => { e.preventDefault(); b.setPointerCapture(e.pointerId); input.touch[k] = true; b.classList.add('down'); };
     const off = () => { input.touch[k] = false; b.classList.remove('down'); };
     b.addEventListener('pointerdown', on);

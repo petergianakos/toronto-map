@@ -5,8 +5,10 @@ import { input } from './input';
 import { resolveCircle, isWater } from '../world/collision';
 
 const MAX_SPEED = 52; // m/s (~187 km/h)
-const ACCEL = 13;
-const BRAKE = 30;
+const BOOST_SPEED = 68; // m/s (~245 km/h) while boosting
+const ACCEL = 15;
+const BOOST_ACCEL = 2.1; // times normal pull while boosting
+const BRAKE = 36;
 const REVERSE_MAX = 12;
 const WHEELBASE = 2.7;
 const RADIUS = 1.9;
@@ -19,6 +21,9 @@ export class Car {
   yawRate = 0;
   slip = 0; // how much it's sliding sideways (for effects)
   bump = 0; // impact strength this frame
+  boostFuel = 1; // 0..1: drains while boosting, refills on its own
+  boosting = false;
+  gear = 1; // for the engine sound
   frozen = false;
   y = 0; // height of the road under the car (NaN = not known yet)
   pitch = 0;
@@ -93,9 +98,23 @@ export class Car {
     let vr = this.vel.dot(r);
     const thr = input.throttle;
 
+    // boost: a few seconds of extra pull and top speed, refilling when you let go
+    const wantBoost = input.boost && thr > 0 && vf > -0.5;
+    if (wantBoost && this.boostFuel > 0.02) {
+      this.boosting = true;
+      this.boostFuel = Math.max(0, this.boostFuel - dt / 4.5);
+    } else {
+      this.boosting = false;
+      if (!input.boost) this.boostFuel = Math.min(1, this.boostFuel + dt / 9);
+    }
+    const top = this.boosting ? BOOST_SPEED : MAX_SPEED;
     if (thr > 0) {
       if (vf < -0.5) vf += BRAKE * dt; // braking out of reverse
-      else vf += ACCEL * thr * dt * Math.max(0.15, 1 - vf / MAX_SPEED);
+      else {
+        // strong off the line, tapering towards top speed (gentler taper than before, so it feels punchier)
+        const pull = Math.max(0.12, 1 - (vf / top) ** 1.6);
+        vf += ACCEL * (this.boosting ? BOOST_ACCEL : 1) * thr * dt * pull;
+      }
     } else if (thr < 0) {
       if (vf > 0.5) vf -= BRAKE * dt;
       else vf = Math.max(-REVERSE_MAX, vf - 7 * dt);
@@ -103,15 +122,17 @@ export class Car {
       vf -= Math.sign(vf) * Math.min(Math.abs(vf), 2.2 * dt);
     }
     vf -= vf * 0.12 * dt; // air drag
+    if (vf > top) vf += (top - vf) * Math.min(1, 1.5 * dt); // ease back down after a boost
 
     const hb = input.handbrake;
     if (hb) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 7 * dt);
-    const grip = hb ? 1.4 : 8.5;
+    // a bit more grip at speed (downforce), so fast corners stay planted unless you drift
+    const grip = hb ? 1.4 : 8.5 + Math.min(3, Math.abs(vf) / 15);
     vr *= Math.exp(-grip * dt);
 
     // steering gets gentler as speed rises
     const sp = Math.abs(vf);
-    const maxSteer = THREE.MathUtils.lerp(0.62, 0.1, Math.min(1, sp / 45));
+    const maxSteer = THREE.MathUtils.lerp(0.64, 0.11, Math.min(1, sp / 48));
     const steer = input.steer * maxSteer;
     let target = (vf * Math.tan(steer)) / WHEELBASE;
     if (hb && sp > 5) target *= 1.6;
@@ -160,6 +181,11 @@ export class Car {
 
     if (this.ground) this.followGround(dt);
 
+    // gear for the engine note: six gears spread over the speed range
+    const g = [0, 7, 15, 24, 34, 45, 99];
+    let gi = 1;
+    while (gi < 6 && Math.abs(vf) > g[gi]) gi++;
+    this.gear = vf < -0.5 ? 0 : gi;
     this.tailMat.color.setRGB(input.throttle < 0 && vf > 0 ? 3 : 1.2, 0.04, 0.03);
     // wheels: front ones turn with the steering, all roll with the road
     this.spin -= (vf * dt) / 0.35;

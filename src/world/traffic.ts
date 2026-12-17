@@ -10,7 +10,14 @@ export interface Path { p: Float32Array; c: number; len: number[]; total: number
 interface Agent {
   path: Path; d: number; dir: 1 | -1; speed: number; max: number;
   x: number; z: number; yaw: number; lane: number; kind: number; color: THREE.Color; wait: number;
+  // knocked about by the player: offset from the lane, its speed, and a spin
+  kx: number; kz: number; kvx: number; kvz: number; ky: number; kw: number;
+  honk: number; // seconds until it may honk again
+  honkDue: number; // > 0: honk when this counts down to zero (after being hit)
+  blocked: number; // how long the player has been in its way
 }
+
+export interface TrafficEvent { kind: 'honk' | 'crash'; x: number; z: number; power: number; pitch: number }
 
 const CAR_SPEED = [27, 22, 16, 14, 13, 11, 6, 14]; // m/s by road class
 export const PAINT = [0x1d1f24, 0xe8e8e6, 0x8e9196, 0x5a5e63, 0x14284f, 0x6b0f12, 0x2f4a2c, 0xc9b28a, 0x9a9da1, 0x0e0e10, 0xd7d9db, 0x3c4b63].map((c) => new THREE.Color(c));
@@ -67,6 +74,8 @@ export class Traffic {
   private tramJ = new Junctions();
   private version = -1;
   target = 30;
+  /** Honks and crashes for the sound system to play (drained each frame). */
+  events: TrafficEvent[] = [];
   // the same street keeps the same Path object while its chunk stays loaded, so cars on it survive rebuilds
   private pathCache = new WeakMap<object, Path>();
   private view = { fx: 0, fz: -1 };
@@ -134,6 +143,7 @@ export class Traffic {
       const a: Agent = {
         path, d, dir: Math.random() < 0.5 ? 1 : -1, speed: 0, max: tram ? 11 : CAR_SPEED[path.c] * (0.85 + Math.random() * 0.25),
         x: q.x, z: q.z, yaw: 0, lane: 0, kind, color: PAINT[(Math.random() * PAINT.length) | 0], wait: 0,
+        kx: 0, kz: 0, kvx: 0, kvz: 0, ky: 0, kw: 0, honk: 0, honkDue: 0, blocked: 0,
       };
       a.speed = a.max * 0.7;
       (tram ? this.streetcars : this.agents).push(a);
@@ -160,7 +170,17 @@ export class Traffic {
       if (ahead > 0 && ahead < free + len && side < (tram ? 2.2 : 2.6)) free = Math.min(free, ahead - len);
     };
     for (const o of others) if (o !== a) check(o.x, o.z, tram ? 32 : 5.5);
+    const freeBefore = free;
     check(player.x, player.z, 5);
+    // the player is parked in its way: lose patience and lean on the horn
+    const pspeed = Math.hypot(player.vx, player.vz);
+    if (free < freeBefore && free < 10 && pspeed < 3) a.blocked += dt; else a.blocked = Math.max(0, a.blocked - dt);
+    a.honk = Math.max(0, a.honk - dt);
+    if (a.honkDue > 0) {
+      a.honkDue -= dt;
+      if (a.honkDue <= 0) { a.honkDue = 0; this.honkFrom(a, tram); a.honk = 4; }
+    }
+    if (a.blocked > 2.2 && a.honk <= 0 && !tram) { this.honkFrom(a, tram); a.honk = 5 + Math.random() * 6; }
     const want = free < 6 ? 0 : Math.min(a.max, (free - 6) * 0.9);
     if (a.wait > 0) { a.wait -= dt; a.speed = Math.max(0, a.speed - 6 * dt); }
     else a.speed += THREE.MathUtils.clamp(want - a.speed, -9 * dt, 3 * dt);
@@ -193,11 +213,24 @@ export class Traffic {
         a.d = atEnd ? a.path.total : 0;
       }
     }
+    // knocked: slide and spin to a stop, sit there a moment, then ease back into the lane
+    if (a.kvx || a.kvz || a.kx || a.kz || a.ky) {
+      a.kx += a.kvx * dt; a.kz += a.kvz * dt; a.ky += a.kw * dt;
+      const f = Math.exp(-2.6 * dt);
+      a.kvx *= f; a.kvz *= f; a.kw *= Math.exp(-3 * dt);
+      const moving = Math.hypot(a.kvx, a.kvz) > 0.3;
+      if (moving) a.wait = Math.max(a.wait, 2);
+      else if (a.wait <= 0) {
+        const back = Math.exp(-0.9 * dt);
+        a.kx *= back; a.kz *= back; a.ky *= back;
+        if (Math.abs(a.kx) + Math.abs(a.kz) < 0.05 && Math.abs(a.ky) < 0.01) a.kx = a.kz = a.kvx = a.kvz = a.ky = a.kw = 0;
+      }
+    }
     const p = at(a.path, THREE.MathUtils.clamp(a.d, 0, a.path.total));
     const dx = p.dx * a.dir, dz = p.dz * a.dir;
     const off = this.laneOffset(a, tram);
-    a.x = p.x - dz * off;
-    a.z = p.z + dx * off;
+    a.x = p.x - dz * off + a.kx;
+    a.z = p.z + dx * off + a.kz;
     const yaw = Math.atan2(-dx, -dz);
     let dy = yaw - a.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -234,7 +267,7 @@ export class Traffic {
     for (const a of this.agents) {
       const m = this.cars[a.kind];
       tmp.position.set(a.x, 0, a.z);
-      tmp.rotation.set(0, a.yaw, 0);
+      tmp.rotation.set(0, a.yaw + a.ky, 0);
       tmp.scale.set(1, 1, 1);
       tmp.updateMatrix();
       m.setMatrixAt(counts[a.kind], tmp.matrix);
@@ -261,20 +294,53 @@ export class Traffic {
     this.trams.instanceMatrix.needsUpdate = true;
   }
 
-  /** Push a circle (the player's car) out of any traffic it overlaps. Returns the push, or null. */
-  collide(x: number, z: number, r: number) {
+  private honkFrom(a: Agent, tram: boolean) {
+    // each car has its own horn pitch (a little hash of its colour)
+    const pitch = tram ? 0.55 : 0.85 + ((a.color.r * 7 + a.color.g * 13) % 1) * 0.4;
+    this.events.push({ kind: 'honk', x: a.x, z: a.z, power: tram ? 1.2 : 0.7 + Math.random() * 0.4, pitch });
+  }
+
+  /** Push a circle (the player's car) out of any traffic it overlaps, and knock that car about.
+   * `vx, vz` = the player's velocity. Returns the push for the player, or null. */
+  collide(x: number, z: number, r: number, vx = 0, vz = 0) {
     for (const a of this.agents) {
       const dx = x - a.x, dz = z - a.z;
       const d = Math.hypot(dx, dz);
-      if (d < r + 1.6 && d > 1e-3) { a.wait = 2; return { nx: dx / d, nz: dz / d, depth: r + 1.6 - d }; }
+      if (d < r + 1.6 && d > 1e-3) {
+        const nx = dx / d, nz = dz / d;
+        // closing speed along the contact line (player into the car, minus the car's own motion)
+        const into = -(vx * nx + vz * nz);
+        a.wait = Math.max(a.wait, 2.5);
+        a.blocked = 0;
+        if (into > 1.5) {
+          // the car takes most of the hit: shoved away, a bit of the player's sideways motion, and a spin
+          const push = into * 0.85;
+          a.kvx += -nx * push + vx * 0.15;
+          a.kvz += -nz * push + vz * 0.15;
+          const side = Math.sign(vx * -nz + vz * nx) || 1;
+          a.kw += side * Math.min(3.5, into * 0.12);
+          a.speed = 0;
+          this.events.push({ kind: 'crash', x: a.x, z: a.z, power: into, pitch: 1 });
+          if (a.honk <= 0 && a.honkDue <= 0) a.honkDue = 0.5 + Math.random() * 0.4; // the other driver honks once they recover
+        }
+        return { nx, nz, depth: r + 1.6 - d, heavy: false, into };
+      }
     }
     for (const a of this.streetcars) {
-      // a streetcar is long: test against its centreline
+      // a streetcar is long: test against its centreline. It's far heavier: it doesn't budge.
       const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw);
       for (let s = 0; s < 4; s++) {
         const cx = a.x - fx * s * 9 * 1, cz = a.z - fz * s * 9;
         const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
-        if (d < r + 1.6 && d > 1e-3) { a.wait = 3; return { nx: dx / d, nz: dz / d, depth: r + 1.6 - d }; }
+        if (d < r + 1.6 && d > 1e-3) {
+          const nx = dx / d, nz = dz / d, into = -(vx * nx + vz * nz);
+          a.wait = 3;
+          if (into > 1.5) {
+            this.events.push({ kind: 'crash', x: cx, z: cz, power: into * 1.2, pitch: 0.7 });
+            if (a.honk <= 0 && a.honkDue <= 0) a.honkDue = 0.4;
+          }
+          return { nx, nz, depth: r + 1.6 - d, heavy: true, into };
+        }
       }
     }
     return null;

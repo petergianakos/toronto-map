@@ -8,6 +8,7 @@
     "fetch": "tsx scripts/fetch-osm.ts",
     "bake": "tsx scripts/bake.ts",
     "bake:map": "tsx scripts/bake-map.ts",
+    "bake:landmarks": "tsx scripts/bake-landmarks.ts",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"

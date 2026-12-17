@@ -3,9 +3,11 @@ export const input = {
   throttle: 0, // -1..1 (keyboard/touch combined)
   steer: 0, // -1..1, + = right
   handbrake: false,
+  boost: false,
+  horn: false,
   // raw sources
   keys: new Set<string>(),
-  touch: { steer: 0, gas: false, brake: false, drift: false, active: false },
+  touch: { steer: 0, gas: false, brake: false, drift: false, boost: false, horn: false, active: false },
 };
 
 const pressedOnce = new Map<string, () => void>();
@@ -38,4 +40,6 @@ export function updateInput(dt: number) {
   }
   input.steer = steerSmooth;
   input.handbrake = k.has('Space') || input.touch.drift;
+  input.boost = k.has('ShiftLeft') || k.has('ShiftRight') || input.touch.boost;
+  input.horn = k.has('KeyH') || input.touch.horn;
 }
