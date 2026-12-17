@@ -50,6 +50,9 @@ async function boot() {
   } catch {
     mapData = new MapData({ names: [], nodes: [], ways: [], areas: [], pois: [] }, index.places);
   }
+  // real outlines the hand-made landmarks are built on
+  let landmarkData: Record<string, any> = {};
+  try { landmarkData = await (await fetch(`${BASE}landmarks.json`)).json(); } catch { /* boxes only */ }
   loaderFill.style.width = '10%';
 
   const app = document.getElementById('app')!;
@@ -66,7 +69,7 @@ async function boot() {
   const sky = new Sky(scene);
   const ground = createGround();
   scene.add(ground.mesh);
-  createLandmarks(scene);
+  createLandmarks(scene, landmarkData);
 
   const streamer = new ChunkStreamer(scene, index, BASE);
   const props = new Props(scene, streamer);

@@ -164,7 +164,7 @@ function rogersCentre(): Part[] {
   const dome = new THREE.SphereGeometry(104, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2);
   dome.scale(1, 0.34, 1);
   dome.translate(0, 31, 0);
-  p.push(paint(dome, '#eef0f2'));
+  p.push(paint(dome, '#c9cccf', M.CONCRETE));
   for (let i = 0; i < 24; i++) {
     const a = (i / 24) * Math.PI * 2;
     p.push(box(3, 30, 3, Math.cos(a) * 105, 0, Math.sin(a) * 105, '#a8a296', 0, M.CONCRETE));
@@ -437,16 +437,249 @@ function melLastman(): Part[] {
   return p;
 }
 
-function yorkdale(): Part[] {
-  const wall = '#d8d0c0', glass = '#8fc0dc';
+// ---------- landmarks built on real OpenStreetMap outlines (public/landmarks.json) ----------
+type Outline = { name?: string; o: number[]; i: number[][]; h?: number; mh?: number; rh?: number; rd?: number };
+type Site = Record<string, Outline>;
+type Pt = [number, number];
+
+/** An outline's points turned into the landmark's own (grid-aligned) frame. */
+function ring(flat: number[]): Pt[] {
+  const c = Math.cos(GRID), s = Math.sin(GRID);
+  const pts: Pt[] = [];
+  for (let i = 0; i < flat.length; i += 2) pts.push([flat[i] * c - flat[i + 1] * s, flat[i] * s + flat[i + 1] * c]);
+  return pts;
+}
+/** World-space collision edges for an outline (offsets from the site's lat/lon). */
+function outlineEdges(x: number, z: number, flat: number[]): number[] {
+  const e: number[] = [];
+  const n = flat.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    e.push(x + flat[i * 2], z + flat[i * 2 + 1], x + flat[j * 2], z + flat[j * 2 + 1]);
+  }
+  return e;
+}
+/** Extrude an outline (with holes) from y to y + h. */
+function slab(pts: Pt[], h: number, y: number, hex: string, style: number, holes: Pt[][] = []) {
+  const sh = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  for (const hole of holes) sh.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 1 });
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, y, 0);
+  g.computeVertexNormals();
+  return paint(g, hex, style);
+}
+/** An outline pulled in towards its middle by d metres (good enough for convex-ish shapes). */
+function shrink(pts: Pt[], d: number): Pt[] {
+  let cx = 0, cz = 0;
+  for (const [x, z] of pts) { cx += x; cz += z; }
+  cx /= pts.length; cz /= pts.length;
+  return pts.map(([x, z]) => {
+    const l = Math.hypot(x - cx, z - cz) || 1;
+    const k = Math.max(0, l - d) / l;
+    return [cx + (x - cx) * k, cz + (z - cz) * k];
+  });
+}
+/** A glass barrel vault along x (or z): ribbed half-cylinder on a low glazed base. */
+function barrel(x0: number, x1: number, z: number, w: number, y: number, alongZ = false): Part[] {
+  const len = x1 - x0, r = w / 2, mid = (x0 + x1) / 2;
+  const out: Part[] = [];
+  const put = (g: THREE.BufferGeometry, hex: string, style: number) => {
+    if (alongZ) g.rotateY(Math.PI / 2);
+    g.translate(alongZ ? z : mid, 0, alongZ ? mid : z);
+    out.push(paint(g, hex, style));
+  };
+  // low glazed base and the frame under it
+  const base = new THREE.BoxGeometry(len, 1.6, w); base.translate(0, y + 0.8, 0); put(base, '#46606e', M.MIRROR);
+  const curb = new THREE.BoxGeometry(len + 1, 0.6, w + 1); curb.translate(0, y + 0.3, 0); put(curb, '#e9e6df', M.CONCRETE);
+  const vault = new THREE.CylinderGeometry(r, r, len, 14, 1, true, -Math.PI / 2, Math.PI);
+  vault.rotateZ(Math.PI / 2); vault.scale(1, 0.62, 1); vault.translate(0, y + 1.6, 0);
+  put(vault, '#5d7d8c', M.MIRROR);
+  // white steel ribs every ~5 m
+  const n = Math.max(2, Math.round(len / 5));
+  for (let i = 0; i <= n; i++) {
+    const rib = new THREE.TorusGeometry(r + 0.05, 0.16, 4, 14, Math.PI);
+    rib.rotateY(Math.PI / 2); rib.scale(1, 0.62, 1);
+    rib.translate(-len / 2 + (len * i) / n, y + 1.6, 0);
+    put(rib, '#f4f2ee', M.PLAIN);
+  }
+  const spine = new THREE.BoxGeometry(len, 0.35, 0.5); spine.translate(0, y + 1.6 + r * 0.62, 0); put(spine, '#f4f2ee', M.PLAIN);
+  return out;
+}
+/** A glass dome on a drum, for the court where two skylit malls cross. */
+function glassDome(x: number, z: number, r: number, y: number): Part[] {
+  const drum = cyl(r, r, 2.4, 20, x, y, z, '#46606e', M.MIRROR);
+  const dome = new THREE.SphereGeometry(r, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  dome.scale(1, 0.55, 1); dome.translate(x, y + 2.4, z);
+  const p: Part[] = [drum, paint(dome, '#5d7d8c', M.MIRROR), cyl(r + 0.6, r + 0.6, 0.6, 20, x, y, z, '#e9e6df', M.CONCRETE)];
+  for (let i = 0; i < 8; i++) {
+    const rib = new THREE.TorusGeometry(r + 0.05, 0.16, 4, 12, Math.PI / 2);
+    rib.scale(1, 0.55, 1); rib.rotateY((i / 8) * Math.PI * 2); rib.translate(x, y + 2.4, z);
+    p.push(paint(rib, '#f4f2ee'));
+  }
+  p.push(cyl(0.9, 1.3, 1.2, 10, x, y + 2.4 + r * 0.55 - 0.2, z, '#f4f2ee'));
+  return p;
+}
+/** A glass entrance pavilion with a canopy, pushed out from a wall (angle 0 = facing -z). */
+function entrance(x: number, z: number, a: number, w = 14): Part[] {
+  const p: Part[] = [
+    box(w, 7, 6, 0, 0, -3, '#3e5866', 0, M.MIRROR),
+    box(w + 1, 0.8, 7, 0, 7, -3, '#f2f0ea', 0, M.CONCRETE),
+    box(w + 6, 0.5, 12, 0, 5.2, -9, '#e9e6df', 0, M.CONCRETE),
+    box(w * 0.6, 1.6, 0.3, 0, 7.8, -6.6, '#2a2e33', 0, M.PLAIN), // name band
+  ];
+  for (const dx of [-(w + 4) / 2, (w + 4) / 2]) p.push(cyl(0.3, 0.3, 5.2, 8, dx, 0, -14, '#d8d6d0'));
+  return p.map((g) => { g.rotateY(a); g.translate(x, 0, z); return g; });
+}
+
+// deterministic little random for rooftop clutter
+function rng(seed: number) { return () => ((seed = (seed * 16807) % 2147483647) / 2147483647); }
+
+function yorkdale(d: Site): Part[] {
   const p: Part[] = [];
-  p.push(box(420, 12, 60, 0, 0, 0, wall), box(60, 12, 260, -100, 0, 0, wall), box(60, 12, 200, 120, 0, 30, wall));
-  p.push(box(420, 4, 20, 0, 12, 0, glass), box(20, 4, 260, -100, 12, 0, glass), box(20, 4, 200, 120, 12, 30, glass));
-  p.push(box(90, 18, 90, -200, 0, 0, '#c4b8a4'), box(90, 18, 90, 200, 0, 0, '#c4b8a4'), box(80, 16, 80, -100, 0, -150, '#b8b0a0'));
+  const mallO = d['relation/area39774918'];
+  if (!mallO) return yorkdaleBoxes();
+  const mall = ring(mallO.o);
+  const white = '#ebe7df', band = '#c9c4ba';
+  // the long, low mall: cream panels, a darker parapet band on top
+  p.push(slab(mall, 10.5, 0, white, M.CONCRETE));
+  p.push(slab(mall, 1.3, 10.5, band, M.CONCRETE));
+  // department-store anchors: taller, solid, darker cladding
+  const anchors: [number, number, number, number, number, string][] = [
+    // x0, x1, z0, z1, height, colour
+    [-285, -246, -28, 55, 19, '#d9cdb6'],
+    [-240, -156, -160, -106, 18, '#cfc6b4'],
+    [-186, -80, 62, 137, 17, '#d6d0c4'],
+    [-36, 44, -131, -96, 16, '#d2c7b2'],
+    [100, 210, -132, -94, 18, '#cbc3b5'],
+    [-64, 40, 112, 150, 16, '#ddd5c6'],
+  ];
+  for (const [x0, x1, z0, z1, h, c] of anchors) {
+    const w = x1 - x0, dd = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    p.push(box(w, h, dd, cx, 0, cz, c, 0, M.CONCRETE));
+    p.push(box(w + 0.6, 1.4, dd + 0.6, cx, h, cz, '#b8b2a6', 0, M.CONCRETE));
+    p.push(box(w - 4, 0.5, dd - 4, cx, h + 1.4, cz, '#8a8884', 0, M.CONCRETE));
+  }
+  // the skylit malls: a long east-west spine and three cross malls, domes where they meet
+  const R = 11.8;
+  p.push(...barrel(-238, 196, -2, 18, R));
+  p.push(...barrel(-128, -24, -110, 14, R, true));
+  p.push(...barrel(14, 128, -110, 14, R, true));
+  p.push(...barrel(-118, -16, 60, 14, R, true));
+  p.push(...barrel(12, 108, 60, 14, R, true));
+  p.push(...barrel(-118, -14, 150, 14, R, true));
+  p.push(...glassDome(-110, -2, 15, R), ...glassDome(60, -2, 15, R), ...glassDome(150, -2, 13, R));
+  // rooftop plant: AC units and vents, kept off the skylights
+  const rand = rng(7);
+  for (let i = 0; i < 70; i++) {
+    const x = -230 + rand() * 440, z = -120 + rand() * 250;
+    if (Math.abs(z + 2) < 16 || Math.abs(x + 110) < 14 || Math.abs(x - 60) < 14 || Math.abs(x - 150) < 10) continue;
+    if (anchors.some(([x0, x1, z0, z1]) => x > x0 - 3 && x < x1 + 3 && z > z0 - 3 && z < z1 + 3)) continue;
+    const w = 3 + rand() * 5, dd = 2 + rand() * 3;
+    p.push(box(w, 1.6 + rand() * 1.2, dd, x, 11.8, z, rand() > 0.5 ? '#b9bbbd' : '#a5a8aa', 0, M.CONCRETE));
+  }
+  // entrances, each with a glass pavilion and a canopy
+  p.push(...entrance(-30, 152.5, Math.PI), ...entrance(110, 154, Math.PI), ...entrance(2, -133, 0), ...entrance(-200, -163, 0, 12));
+  p.push(...entrance(-287.5, 0, Math.PI / 2, 16), ...entrance(140, -135, 0, 12));
+  // Simons: crisp white box with a tall glass corner
+  const sim = d['relation/area1357360056'];
+  if (sim) {
+    const r = ring(sim.o);
+    p.push(slab(r, 19, 0, '#f3f2ee', M.CONCRETE), slab(r, 0.8, 19, '#d7d5cf', M.CONCRETE));
+    p.push(box(3, 15, 60, 269.5, 2, 18, '#3e5866', 0, M.MIRROR));
+  }
+  // Parkade E: three open decks (concrete bands with dark gaps), a dark core behind them
+  const pk = d['relation/area382010696'];
+  if (pk) {
+    const r = ring(pk.o);
+    p.push(slab(shrink(r, 1.5), 12, 0, '#2c2d2f', M.PLAIN));
+    for (const y of [0, 3.4, 6.8, 10.2]) p.push(slab(r, y === 0 ? 0.9 : 1.2, y, '#c4c0b8', M.CONCRETE));
+    p.push(box(8, 15, 8, 239, 0, -36, '#b9b4aa', 0, M.CONCRETE)); // stair and lift tower
+  }
+  // Yorkdale Place: offices over a podium
+  const off = d['relation/area382626162'];
+  if (off) {
+    const r = ring(off.o);
+    p.push(slab(r, 4, 0, '#cfcac0', M.CONCRETE), slab(r, 19, 4, '#566a78', M.GLASS), slab(r, 1, 23, '#c4c0b8', M.CONCRETE));
+  }
+  // the subway station: a long arched glass tube in the middle of Allen Road
+  const st = d['relation/area87623248'];
+  if (st) {
+    const r = ring(st.o);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const cx = (x0 + x1) / 2, w = Math.min(14, x1 - x0);
+    p.push(box(w + 2, 4, z1 - z0, cx, 0, (z0 + z1) / 2, '#a9a49a', 0, M.CONCRETE));
+    p.push(...barrel(z0, z1, cx, w, 4, true));
+  }
   return p;
 }
 
-const BUILDERS: Record<string, { parts: () => Part[]; edges: (x: number, z: number) => number[] }> = {
+function yorkdaleBoxes(): Part[] {
+  const wall = '#d8d0c0';
+  return [box(420, 12, 60, 0, 0, 0, wall), box(60, 12, 260, -100, 0, 0, wall), box(60, 12, 200, 120, 0, 30, wall)];
+}
+
+/** ROM's Crystal: leaning aluminium shards with sloped tops, cut by slit windows. */
+function rom(d: Site): Part[] {
+  const p: Part[] = [];
+  for (const f of Object.values(d)) {
+    const pts = ring(f.o);
+    const top = f.h ?? 30, bottom = f.mh ?? 0;
+    if (top <= 7) { p.push(slab(pts, top - bottom, bottom, '#3e5866', M.MIRROR)); continue; } // glazed lobby
+    if (f.rd === undefined) { p.push(slab(pts, top - bottom, bottom, '#cdbf9f', M.STONE_WIN)); continue; } // old stone wing
+    // roof slope: highest on the side away from roof:direction (OSM gives the downhill compass direction)
+    const dir = THREE.MathUtils.degToRad(f.rd ?? 0) + GRID;
+    const dx = Math.sin(dir), dz = -Math.cos(dir); // downhill, in the landmark frame
+    let lo = Infinity, hi = -Infinity;
+    for (const [x, z] of pts) { const t = x * dx + z * dz; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    const rh = Math.min(f.rh ?? 6, top - bottom - 2);
+    const yAt = (x: number, z: number) => top - rh * ((x * dx + z * dz - lo) / Math.max(1, hi - lo));
+    const lean = 0.16; // the walls lean out, towards the downhill side
+    const topPt = (x: number, z: number): [number, number, number] => {
+      const y = yAt(x, z), k = (y - bottom) * lean;
+      return [x + dx * k, y, z + dz * k];
+    };
+    const pos: number[] = [];
+    const n = pts.length;
+    const ccw = pts.reduce((a, [x, z], i) => a + (pts[(i + 1) % n][0] - x) * (pts[(i + 1) % n][1] + z), 0) > 0;
+    for (let i = 0; i < n; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n];
+      const ta = topPt(ax, az), tb = topPt(bx, bz);
+      const quad = [[ax, bottom, az], [bx, bottom, bz], tb, [ax, bottom, az], tb, ta];
+      if (ccw) [quad[1], quad[2]] = [quad[2], quad[1]], [quad[4], quad[5]] = [quad[5], quad[4]];
+      for (const v of quad) pos.push(...v);
+    }
+    const tris = THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), []);
+    for (const t of tris) {
+      const vs = t.map((i) => topPt(pts[i][0], pts[i][1]));
+      const up = (vs[1][0] - vs[0][0]) * (vs[2][2] - vs[0][2]) - (vs[1][2] - vs[0][2]) * (vs[2][0] - vs[0][0]) < 0;
+      for (const v of up ? vs : [vs[0], vs[2], vs[1]]) pos.push(...v);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    p.push(paint(g, '#c3c7ca', M.CONCRETE));
+    // the Crystal's slit windows: thin glass ribbons slashed across one face
+    const [ax, az] = pts[0], [bx, bz] = pts[1];
+    const ex = bx - ax, ez = bz - az, el = Math.hypot(ex, ez);
+    const nx = ez / el * (ccw ? -1 : 1), nz = -ex / el * (ccw ? -1 : 1);
+    for (let k = 0; k < 3; k++) {
+      const t = 0.2 + k * 0.28, y = bottom + 6 + k * (top - bottom - 10) / 3;
+      const s = topPt(ax + ex * t, az + ez * t);
+      const kk = (y - bottom) / Math.max(1, s[1] - bottom);
+      const sx = ax + ex * t + (s[0] - ax - ex * t) * kk + nx * 0.25, sz = az + ez * t + (s[2] - az - ez * t) * kk + nz * 0.25;
+      const strip = new THREE.BoxGeometry(el * 0.45, 0.9, 0.2);
+      strip.rotateZ(0.5 - k * 0.4);
+      strip.rotateY(-Math.atan2(ez, ex));
+      strip.translate(sx, y, sz);
+      p.push(paint(strip, '#2b3a44', M.MIRROR));
+    }
+  }
+  return p;
+}
+
+const BUILDERS: Record<string, { parts: (d: Site) => Part[]; edges: (x: number, z: number, d: Site) => number[] }> = {
   'cn-tower': { parts: cnTower, edges: (x, z) => circleEdges(x, z, 16, 8) },
   'old-city-hall': { parts: oldCityHall, edges: (x, z) => rectEdges(x, z, 104, 86, GRID) },
   'city-hall': {
@@ -472,26 +705,56 @@ const BUILDERS: Record<string, { parts: () => Part[]; edges: (x: number, z: numb
   nycc: { parts: melLastman, edges: (x, z) => rectEdges(...local(x, z, -55, -10), 70, 50, GRID) },
   yorkdale: {
     parts: yorkdale,
-    edges: (x, z) => [
-      ...rectEdges(...local(x, z, 0, 0), 420, 60, GRID),
-      ...rectEdges(...local(x, z, -100, 0), 60, 260, GRID),
-      ...rectEdges(...local(x, z, 120, 30), 60, 200, GRID),
-      ...rectEdges(...local(x, z, -200, 0), 90, 90, GRID),
-      ...rectEdges(...local(x, z, 200, 0), 90, 90, GRID),
-    ],
+    edges: (x, z, d) => Object.values(d).flatMap((f) => outlineEdges(x, z, f.o)),
   },
+  rom: { parts: rom, edges: (x, z, d) => Object.values(d).flatMap((f) => outlineEdges(x, z, f.o)) },
 };
 
-export function createLandmarks(scene: THREE.Scene) {
+/** Painted asphalt parking lot (rows of stalls), lying flat under the roads, in a landmark's frame. */
+function parkingLot(x0: number, x1: number, z0: number, z1: number): THREE.Mesh {
+  // one texture tile = one stall wide (2.7 m) by a double row of stalls and an aisle (18 m)
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 432;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#5b5d60'; g.fillRect(0, 0, 64, 432);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() > 0.5 ? 255 : 0},${Math.random() > 0.5 ? 255 : 0},255,0.035)`; g.fillRect(Math.random() * 64, Math.random() * 432, 2, 2); }
+  g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(20, 40, 24, 50); g.fillRect(20, 340, 24, 50); // oil stains in the stalls
+  g.fillStyle = 'rgba(225,222,212,0.8)';
+  g.fillRect(0, 0, 2, 132); g.fillRect(0, 300, 2, 132); // stall dividers (5.5 m long)
+  g.fillRect(0, 130, 64, 2); g.fillRect(0, 300, 64, 2); // stall ends
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const w = x1 - x0, d = z1 - z0;
+  tex.repeat.set(w / 2.7, d / 18);
+  const geo = new THREE.PlaneGeometry(w, d);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, depthWrite: false }));
+  mesh.renderOrder = 0.5; // over the ground, under roads and paths
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function createLandmarks(scene: THREE.Scene, data: Record<string, Site> = {}) {
   const all: Part[] = [];
   let boardSite: [number, number] | null = null;
   for (const l of LANDMARKS) {
     const b = BUILDERS[l.id];
     if (!b) continue;
     const [x, z] = project(l.lat, l.lon);
-    all.push(...place(b.parts(), x, z, GRID));
-    addStaticEdges(b.edges(x, z));
+    const d = data[l.id] ?? {};
+    all.push(...place(b.parts(d), x, z, GRID));
+    addStaticEdges(b.edges(x, z, d));
     if (l.id === 'yonge-dundas') boardSite = [x, z];
+    if (l.id === 'yorkdale' && d['relation/area39774918']) {
+      // the sea of parking around the mall
+      const lot = parkingLot(-345, 300, -235, 185);
+      lot.rotation.y = GRID;
+      lot.position.set(x, 0.01, z);
+      scene.add(lot);
+    }
   }
   const geo = mergeGeometries(all, false)!;
   geo.computeBoundingSphere();

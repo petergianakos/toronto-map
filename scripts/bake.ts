@@ -288,7 +288,19 @@ function addLine(line: P[], tol: number, put: (c: Chunk, enc: number[]) => void)
 }
 
 const landmarkSites = LANDMARKS.map((l) => ({ ...l, p: project(l.lat, l.lon) }));
-const nearLandmark = (p: P) => landmarkSites.some((l) => (p[0] - l.p[0]) ** 2 + (p[1] - l.p[1]) ** 2 < l.clear * l.clear);
+// the real outlines hand-made landmarks are built on (npm run bake:landmarks)
+const landmarkRings: Ring[] = [];
+if (existsSync('public/landmarks.json')) {
+  const lm = JSON.parse(readFileSync('public/landmarks.json', 'utf8'));
+  for (const l of landmarkSites) for (const f of Object.values<any>(lm[l.id] ?? {})) {
+    const r: Ring = [];
+    for (let i = 0; i < f.o.length; i += 2) r.push([f.o[i] + l.p[0], f.o[i + 1] + l.p[1]]);
+    landmarkRings.push(r);
+  }
+}
+const nearLandmark = (p: P) =>
+  landmarkSites.some((l) => (p[0] - l.p[0]) ** 2 + (p[1] - l.p[1]) ** 2 < l.clear * l.clear) ||
+  landmarkRings.some((r) => pointInRing(p, r));
 
 const minimapRoads: number[][] = [];
 let nBuild = 0, nRoad = 0, nSkip = 0;
