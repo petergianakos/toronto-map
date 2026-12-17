@@ -38,8 +38,9 @@ function cabinProfile(inset = 0) {
   return s;
 }
 /** Extrude a (z, y) profile across the car's width, centred, with rounded edges. */
-function extrudeSide(shape: THREE.Shape, width: number, bevel: number) {
-  const g = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.9, bevelSegments: 3, curveSegments: 10 });
+export function extrudeSide(shape: THREE.Shape, width: number, bevel: number, exact = false) {
+  // exact: shrink the outline first so the rounded edge lands exactly on it (details placed on the outline stay visible)
+  const g = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.9, bevelOffset: exact ? -bevel * 0.9 : 0, bevelSegments: 3, curveSegments: 10 });
   // turn it so shape x -> car z and the extrusion runs across the car (a rotation, so faces stay outward)
   g.rotateY(-Math.PI / 2);
   g.translate((width - bevel * 2) / 2, 0, 0);
@@ -49,18 +50,18 @@ function extrudeSide(shape: THREE.Shape, width: number, bevel: number) {
 
 /** Real cars aren't slabs: pinch the body in towards the nose and tail, and lean the sides in above the
  * beltline. For the glass house, lean the sides in strongly towards the roof (tumblehome). */
-function sculpt(g: THREE.BufferGeometry, cabin: boolean, belt = 0.95) {
+export function sculpt(g: THREE.BufferGeometry, cabin: boolean, belt = 0.95, hl = 2.2, lean = 0.2) {
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     let f = 1;
     const az = Math.abs(z);
-    f -= 0.1 * THREE.MathUtils.smoothstep(az, 1.3, 2.3);
-    if (z < 0) f -= 0.04 * THREE.MathUtils.smoothstep(az, 1.9, 2.3);
-    if (cabin) f -= 0.2 * THREE.MathUtils.clamp((y - belt) / 0.5, 0, 1);
+    f -= 0.1 * THREE.MathUtils.smoothstep(az, hl - 0.9, hl + 0.1);
+    if (z < 0) f -= 0.04 * THREE.MathUtils.smoothstep(az, hl - 0.3, hl + 0.1);
+    if (cabin) f -= lean * THREE.MathUtils.clamp((y - belt) / 0.5, 0, 1);
     else {
       f -= 0.05 * THREE.MathUtils.smoothstep(y, belt - 0.25, belt);
-      f -= 0.03 * (1 - THREE.MathUtils.smoothstep(y, 0.3, 0.55)); // tuck in under the sills
+      f -= 0.03 * (1 - THREE.MathUtils.smoothstep(y, belt - 0.65, belt - 0.4)); // tuck in under the sills
     }
     p.setX(i, x * f);
   }

@@ -5,7 +5,7 @@ export function isTouchDevice() {
   return matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 }
 
-export function createTouchControls(parent: HTMLElement, actions: { map: () => void; cam: () => void; reset: () => void; time: () => void; settings: () => void }) {
+export function createTouchControls(parent: HTMLElement, actions: { map: () => void; cam: () => void; reset: () => void; garage: () => void; time: () => void; settings: () => void }) {
   const root = document.createElement('div');
   root.id = 'touch';
   root.innerHTML = `
@@ -19,6 +19,7 @@ export function createTouchControls(parent: HTMLElement, actions: { map: () => v
     </div>
     <div class="tools">
       <button class="btn small" data-a="reset" title="Back on the road">↺</button>
+      <button class="btn small" data-a="garage" title="Garage">🚗</button>
       <button class="btn small" data-a="cam">CAM</button>
       <button class="btn small" data-a="time">☀︎</button>
       <button class="btn small" data-a="map">MAP</button>

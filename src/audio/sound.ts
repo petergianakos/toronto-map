@@ -12,6 +12,7 @@ export interface SoundState {
   slip: number; // sideways sliding speed, m/s
   handbrake: boolean;
   gear: number; // 0 reverse, 1..6
+  top?: number; // the car's top speed, m/s (gears are spread over it)
   boosting: boolean;
   horn: boolean;
   listener: { x: number; z: number; rx: number; rz: number }; // camera position and its right-hand direction
@@ -183,10 +184,10 @@ export class Sound {
     // engine revs: where we are within the current gear's speed band
     let target: number;
     if (P.electric) {
-      target = (v / 70) * P.redline; // one gear, revs follow the wheels
+      target = (v / ((s.top ?? 55) * 1.25)) * P.redline; // one gear, revs follow the wheels
     } else {
       const g = Math.max(1, s.gear);
-      const lo = GEARS[g - 1], hi = GEARS[g];
+      const gs = (s.top ?? 52) / 52, lo = GEARS[g - 1] * gs, hi = GEARS[g] * gs;
       const top = P.redline * 0.97;
       target = P.idle + Math.max(0, (v - lo * 0.75) / (hi - lo * 0.75)) * (top - P.idle);
       if (v < 1.5) target = thr !== 0 ? P.idle + (top - P.idle) * 0.4 : P.idle; // revving at a standstill

@@ -9,6 +9,8 @@ import { Sound } from './audio/sound';
 import { setupFullscreen } from './ui/fullscreen';
 import { buildingUniforms } from './world/buildings';
 import { Car } from './player/car';
+import { carById } from './player/cars';
+import { Garage } from './ui/garage';
 import { ChaseCamera } from './player/camera';
 import { input, onKey, updateInput } from './player/input';
 import { Sky } from './fx/sky';
@@ -77,8 +79,8 @@ async function boot() {
   const props = new Props(scene, streamer);
   const traffic = new Traffic(scene, streamer);
   const peds = new Pedestrians(scene, streamer);
-  const car = new Car(scene);
-  car.obstacles = (x, z, fx, fz) => props.collideBox(x, z, fx, fz, 2.25, 0.95);
+  const car = new Car(scene, carById(localStorage.getItem('car')));
+  car.obstacles = (x, z, fx, fz) => props.collideBox(x, z, fx, fz, car.spec.length / 2 - 0.05, car.spec.width / 2 - 0.05);
   const chase = new ChaseCamera(camera, renderer.domElement);
   const post = new Post(renderer, scene, camera);
   const hud = new Hud(document.body);
@@ -132,11 +134,20 @@ async function boot() {
   onKey('KeyF', () => hud.toast(chase.toggleFree(car) ? 'Free-fly camera (drag to look, Q/E down/up)' : 'Back in the car'));
   onKey('Escape', () => fullmap.open && fullmap.toggle());
   if (isTouchDevice()) setupFullscreen(document.body);
-  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, reset: resetCar, time: fastTime, settings: () => settings.toggle() });
+  if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, reset: resetCar, garage: () => garage.toggle(), time: fastTime, settings: () => settings.toggle() });
 
   const sound = new Sound();
   // try other engine sounds with ?engine=i4 / i6 / ev in the address (one per car later)
-  sound.setEngine(new URLSearchParams(location.search).get('engine') ?? 'v8');
+  sound.setEngine(new URLSearchParams(location.search).get('engine') ?? car.spec.engine);
+  // the garage: swap cars on the spot (G key, or the car button)
+  const garage = new Garage(() => car.spec.id, (c) => {
+    car.setSpec(c);
+    localStorage.setItem('car', c.id);
+    sound.setEngine(c.engine);
+    if (probeOn) probe.attach(car.group, true);
+    hud.toast(c.name);
+  });
+  onKey('KeyG', () => garage.toggle());
   const settings = new Settings({
     getSound: () => sound.level,
     setSound: (level) => sound.setLevel(level),
@@ -223,7 +234,7 @@ async function boot() {
     fps += (1 / Math.max(raw, 1e-3) - fps) * 0.05;
     quality.tick(raw);
     updateInput(dt);
-    if (fullmap.open) { input.throttle = 0; }
+    if (fullmap.open || garage.open) { input.throttle = 0; }
     car.update(dt, sky.night);
     // wedged against something with the pedal down for a few seconds: pop back onto the nearest road
     const pushing = input.throttle !== 0 && !fullmap.open && !chase.free;
@@ -246,14 +257,14 @@ async function boot() {
       traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
       peds.update(chase.free ? 0 : dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
       // bumping into traffic
-      const hit = traffic.collide(car.pos.x, car.pos.y, 1.9, car.vel.x, car.vel.y);
+      const hit = traffic.collide(car.pos.x, car.pos.y, 1.9, car.vel.x, car.vel.y, car.spec.mass);
       if (hit) {
         car.pos.x += hit.nx * hit.depth;
         car.pos.y += hit.nz * hit.depth;
         const into = car.vel.x * hit.nx + car.vel.y * hit.nz;
         if (into < 0) {
           // a car shares the hit (you keep going, slower); a streetcar stops you dead and throws you back
-          const bounce = hit.heavy ? 1.35 : 1.0, keep = hit.heavy ? 0.6 : 0.82;
+          const m = car.spec.mass, bounce = hit.heavy ? 1.35 : 1.0, keep = hit.heavy ? 0.6 : Math.min(0.92, 0.82 + (m - 1) * 0.12);
           car.vel.x -= hit.nx * into * bounce;
           car.vel.y -= hit.nz * into * bounce;
           car.vel.multiplyScalar(keep);
@@ -271,7 +282,7 @@ async function boot() {
       l.rx /= rl; l.rz /= rl;
       sound.update(dt, {
         speed: chase.free ? 0 : car.speed, throttle: input.throttle, slip: car.slip, handbrake: input.handbrake,
-        gear: car.gear, boosting: car.boosting, horn: input.horn && !chase.free, listener: l, paused: fullmap.open || chase.free,
+        gear: car.gear, top: car.spec.maxSpeed, boosting: car.boosting, horn: input.horn && !chase.free, listener: l, paused: fullmap.open || chase.free,
       });
       if (car.bump > 3) sound.crash(car.bump, car.pos.x, car.pos.y, l);
       for (const e of traffic.events) {
@@ -293,7 +304,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe, sound };
+  (window as any).__game = { car, garage, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe, sound };
 }
 
 boot();

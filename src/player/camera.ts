@@ -51,6 +51,8 @@ export class ChaseCamera {
   }
 
   update(car: Car, dt: number, instant = false) {
+    // the bonnet view sits at this car's own eye height
+    VIEWS[2].height = car.spec.eye[0]; VIEWS[2].dist = car.spec.eye[1];
     const cam = this.camera;
     if (this.free) {
       const k = input.keys;
@@ -81,9 +83,12 @@ export class ChaseCamera {
       if (vd.dot(f) > 0) f.lerp(vd, 0.35).normalize();
     }
     const cx = car.pos.x, cz = car.pos.y, cy = Number.isNaN(car.y) ? 0 : car.y;
-    const want = new THREE.Vector3(cx - f.x * v.dist, cy + v.height, cz - f.y * v.dist);
-    const wantLook = new THREE.Vector3(cx + f.x * (v.dist < 0 ? 20 : 5), cy + v.look, cz + f.y * (v.dist < 0 ? 20 : 5));
-    if (v.dist < 0) want.set(cx + f.x * 0.6, cy + v.height, cz + f.y * 0.6);
+    // bigger cars: sit a little further back and higher
+    const big = this.view < 2 ? Math.max(1, car.spec.length / 4.6) : 1;
+    const hi = this.view < 2 ? Math.max(0, car.spec.eye[0] - 1.25) : 0;
+    const want = new THREE.Vector3(cx - f.x * v.dist * big, cy + v.height + hi, cz - f.y * v.dist * big);
+    const wantLook = new THREE.Vector3(cx + f.x * (v.dist < 0 ? 20 : 5), cy + (v.dist < 0 ? v.height - 0.15 : v.look + hi * 0.6), cz + f.y * (v.dist < 0 ? 20 : 5));
+    if (v.dist < 0) want.set(cx - f.x * v.dist, cy + v.height, cz - f.y * v.dist);
     const lag = v.dist < 0 ? 1 : 1 - Math.exp(-(this.view === 3 ? 3 : 5.5) * dt);
     if (instant) { this.pos.copy(want); this.look.copy(wantLook); }
     else { this.pos.lerp(want, lag); this.look.lerp(wantLook, v.dist < 0 ? 1 : 1 - Math.exp(-10 * dt)); }
