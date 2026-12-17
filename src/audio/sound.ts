@@ -172,9 +172,13 @@ export class Sound {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
-    const v = Math.abs(s.speed);
-    const thr = s.paused ? 0 : s.throttle;
+    const ok = (x: number) => (Number.isFinite(x) ? x : 0);
+    const v = Math.abs(ok(s.speed));
+    const thr = s.paused ? 0 : ok(s.throttle);
+    s = { ...s, slip: ok(s.slip), gear: ok(s.gear) };
+    dt = Math.min(0.1, Math.max(0, ok(dt)));
     const P = this.preset;
+    if (!Number.isFinite(this.rpm)) this.rpm = P.idle || 800;
 
     // engine revs: where we are within the current gear's speed band
     let target: number;

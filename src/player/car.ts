@@ -84,15 +84,22 @@ export class Car {
 
   private good = { x: 0, z: 0, heading: 0, ok: false };
 
-  update(dt: number, night: number) {
-    this.bump = 0;
-    // safety net: if the maths ever goes bad (a number becomes invalid), put the car back where it last was fine
-    if (!Number.isFinite(this.pos.x + this.pos.y + this.vel.x + this.vel.y + this.heading + this.yawRate)) {
+  /** Safety net: if the maths ever goes bad (a number becomes invalid), put the car back where it last was fine. */
+  heal() {
+    if (!Number.isFinite(this.pos.x + this.pos.y + this.vel.x + this.vel.y + this.heading + this.yawRate + this.slip)) {
+      console.warn('car: invalid numbers, restoring', this.pos.x, this.pos.y, this.vel.x, this.vel.y, this.heading, this.yawRate);
       if (this.good.ok) { this.pos.set(this.good.x, this.good.z); this.heading = this.good.heading; }
-      this.vel.set(0, 0); this.yawRate = 0;
+      this.vel.set(0, 0); this.yawRate = 0; this.slip = 0;
+      this.sync();
     } else {
       this.good.x = this.pos.x; this.good.z = this.pos.y; this.good.heading = this.heading; this.good.ok = true;
     }
+  }
+
+  update(dt: number, night: number) {
+    this.bump = 0;
+    // safety net: if the maths ever goes bad (a number becomes invalid), put the car back where it last was fine
+    this.heal();
     if (this.frozen) { this.sync(); return; }
     if (this.ground && Number.isNaN(this.y)) {
       // waiting for the real ground to stream in under us
@@ -121,7 +128,7 @@ export class Car {
       if (vf < -0.5) vf += BRAKE * dt; // braking out of reverse
       else {
         // strong off the line, tapering towards top speed (gentler taper than before, so it feels punchier)
-        const pull = Math.max(0.12, 1 - (vf / top) ** 1.6);
+        const pull = Math.max(0.12, 1 - (Math.max(0, vf) / top) ** 1.6); // (rolling back slightly: full pull, and no maths error)
         vf += ACCEL * (this.boosting ? BOOST_ACCEL : 1) * thr * dt * pull;
       }
     } else if (thr < 0) {
@@ -202,6 +209,7 @@ export class Car {
     for (const p of this.model.steer) p.rotation.y = -input.steer * 0.45;
     (this.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.45;
     this.sync();
+    this.heal();
   }
 
   // Real mode: stick to roads and bridges, roll down hills, fall off kerbs.

@@ -69,7 +69,11 @@ export class ChaseCamera {
       return;
     }
     const v = VIEWS[this.view];
-    const speed = car.speed;
+    const speed = Number.isFinite(car.speed) ? car.speed : 0;
+    // a bad number would otherwise stick here for good (the screen goes black): start fresh
+    if (!Number.isFinite(this.pos.x + this.pos.y + this.pos.z + this.look.x + this.look.y + this.look.z + cam.fov)) {
+      cam.fov = 62; instant = true;
+    }
     // look where the car is heading, leaning a bit towards where it's actually going when drifting
     const f = car.forward;
     if (speed > 3 && v.dist > 0) {
