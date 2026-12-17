@@ -90,7 +90,7 @@ export class ChaseCamera {
       this.shake = Math.max(0, this.shake - dt * 2.5);
     }
     cam.lookAt(this.look);
-    const fov = 62 + 18 * Math.min(1, speed / 45);
+    const fov = 62 + 18 * Math.min(1, speed / 45) + (car.boosting ? 7 : 0);
     cam.fov += (fov - cam.fov) * Math.min(1, 3 * dt);
     cam.updateProjectionMatrix();
   }

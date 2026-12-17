@@ -5,6 +5,7 @@ import { project } from './world/projection';
 import { ChunkStreamer, type MapIndex } from './world/streaming';
 import { createGround } from './world/terrain';
 import { createLandmarks, updateLandmarks } from './world/landmarks';
+import { Sound } from './audio/sound';
 import { buildingUniforms } from './world/buildings';
 import { Car } from './player/car';
 import { ChaseCamera } from './player/camera';
@@ -122,7 +123,10 @@ async function boot() {
   onKey('Escape', () => fullmap.open && fullmap.toggle());
   if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, time: fastTime, settings: () => settings.toggle() });
 
+  const sound = new Sound();
   const settings = new Settings({
+    getSound: () => sound.level,
+    setSound: (level) => sound.setLevel(level),
     getQuality: () => (quality.auto ? 'auto' : quality.current.name),
     setQuality: (name) => {
       quality.auto = name === 'auto';
@@ -213,24 +217,44 @@ async function boot() {
       traffic.update(dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
       peds.update(chase.free ? 0 : dt, car.pos.x, car.pos.y, car.vel.x, car.vel.y, quality.level, camDir.x, camDir.z);
       // bumping into traffic
-      const hit = traffic.collide(car.pos.x, car.pos.y, 1.9);
+      const hit = traffic.collide(car.pos.x, car.pos.y, 1.9, car.vel.x, car.vel.y);
       if (hit) {
         car.pos.x += hit.nx * hit.depth;
         car.pos.y += hit.nz * hit.depth;
         const into = car.vel.x * hit.nx + car.vel.y * hit.nz;
         if (into < 0) {
-          car.vel.x -= hit.nx * into * 1.3;
-          car.vel.y -= hit.nz * into * 1.3;
-          car.vel.multiplyScalar(0.7);
-          chase.shake = Math.min(0.8, -into * 0.05);
+          // a car shares the hit (you keep going, slower); a streetcar stops you dead and throws you back
+          const bounce = hit.heavy ? 1.35 : 1.0, keep = hit.heavy ? 0.6 : 0.82;
+          car.vel.x -= hit.nx * into * bounce;
+          car.vel.y -= hit.nz * into * bounce;
+          car.vel.multiplyScalar(keep);
+          car.yawRate += (Math.random() - 0.5) * Math.min(2, -into * 0.08);
+          chase.shake = Math.max(chase.shake, Math.min(1.2, -into * 0.06));
         }
       }
+    }
+    // sound: the car, its crashes, and what's happening in traffic around it
+    {
+      camera.getWorldDirection(camDir);
+      const l = { x: camera.position.x, z: camera.position.z, rx: -camDir.z, rz: camDir.x };
+      const rl = Math.hypot(l.rx, l.rz) || 1;
+      l.rx /= rl; l.rz /= rl;
+      sound.update(dt, {
+        speed: chase.free ? 0 : car.speed, throttle: input.throttle, slip: car.slip, handbrake: input.handbrake,
+        gear: car.gear, boosting: car.boosting, horn: input.horn && !chase.free, listener: l, paused: fullmap.open || chase.free,
+      });
+      if (car.bump > 3) sound.crash(car.bump, car.pos.x, car.pos.y, l);
+      for (const e of traffic.events) {
+        if (e.kind === 'crash') sound.crash(e.power, e.x, e.z, l, e.pitch);
+        else sound.honk(e.x, e.z, l, e.pitch, e.power);
+      }
+      traffic.events.length = 0;
     }
     buildingUniforms.uSky.value.copy(sky.fog.color);
     post.render(sky.night);
     // refresh the car's reflections after the frame (rendering it mid-frame upsets the occlusion pass)
     if (probeOn) probe.update(dt, renderer, scene, probeAt.set(car.pos.x, (car.y || 0) + 1.1, car.pos.y), car.group, sky.dome);
-    hud.update(car.speed, sky.clock, fps);
+    hud.update(car.speed, sky.clock, fps, car.boostFuel, car.boosting);
     minimap.update(performance.now(), fx, fz, chase.free ? 0 : car.heading, car.speed, sky.clock);
     if (nav.update(fx, fz)) hud.toast('You have arrived 🏁');
     placeTimer -= dt;
@@ -240,7 +264,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe };
+  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe, sound };
 }
 
 boot();

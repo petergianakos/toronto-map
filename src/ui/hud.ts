@@ -2,6 +2,8 @@
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
 export class Hud {
+  private boostFill!: HTMLElement;
+  private speedo!: HTMLElement;
   readonly root: HTMLElement;
   private speedNum: HTMLElement;
   private speedArc: SVGPathElement;
@@ -22,10 +24,11 @@ export class Hud {
       <div class="speedo">
         <svg viewBox="0 0 100 100"><path class="track" d="M18 78 A40 40 0 1 1 82 78"/><path class="fill" d="M18 78 A40 40 0 1 1 82 78"/></svg>
         <div class="num">0</div><div class="unit">km/h</div>
+        <div class="boostbar"><i></i></div>
       </div>
       <div class="clock">17:30</div>
       <div class="toast"></div>
-      <div class="help">${isTouch ? '' : 'WASD / arrows drive · Space drift · C camera · M map · N fast time · F free-fly'}</div>
+      <div class="help">${isTouch ? '' : 'WASD / arrows drive · Shift boost · Space drift · H horn · C camera · M map · N fast time · F free-fly'}</div>
       <div class="attrib">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
       <div class="fps"></div>
       <div class="rotate-hint">↻ Turn your phone sideways for the best view <button>OK</button></div>`;
@@ -33,6 +36,8 @@ export class Hud {
     const q = (s: string) => this.root.querySelector(s) as HTMLElement;
     this.speedNum = q('.speedo .num');
     this.speedArc = this.root.querySelector('.speedo .fill') as SVGPathElement;
+    this.boostFill = this.root.querySelector('.boostbar i') as HTMLElement;
+    this.speedo = this.root.querySelector('.speedo') as HTMLElement;
     this.clock = q('.clock');
     this.place = q('.place');
     this.toastEl = q('.toast');
@@ -42,11 +47,13 @@ export class Hud {
     if (!new URLSearchParams(location.search).has('debug')) this.fps.style.display = 'none';
   }
 
-  update(speedMs: number, clock: string, fps: number) {
+  update(speedMs: number, clock: string, fps: number, boost = 1, boosting = false) {
     const kmh = Math.round(speedMs * 3.6);
     this.speedNum.textContent = String(kmh);
     const len = 188; // approx arc length
-    this.speedArc.style.strokeDasharray = `${Math.min(1, kmh / 200) * len} ${len}`;
+    this.speedArc.style.strokeDasharray = `${Math.min(1, kmh / 250) * len} ${len}`;
+    this.boostFill.style.width = `${(boost * 100).toFixed(1)}%`;
+    this.speedo.classList.toggle('boosting', boosting);
     this.clock.textContent = clock;
     this.fps.textContent = `${fps.toFixed(0)} fps`;
   }
