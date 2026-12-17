@@ -125,6 +125,18 @@ function ribbon(B: Builder, pts: number[], w: number, y: number, c: RGB, offset 
   }
 }
 
+const CROSSWALK: RGB = [196, 196, 190];
+
+/** A flat rectangle: centre, unit axis (a), half-length along a, half-width across. */
+function quad(B: Builder, x: number, z: number, ax: number, az: number, ha: number, hb: number, c: RGB) {
+  const v0 = B.vcount, bx = -az, bz = ax;
+  B.vert(x - ax * ha - bx * hb, 0, z - az * ha - bz * hb, c);
+  B.vert(x + ax * ha - bx * hb, 0, z + az * ha - bz * hb, c);
+  B.vert(x + ax * ha + bx * hb, 0, z + az * ha + bz * hb, c);
+  B.vert(x - ax * ha + bx * hb, 0, z - az * ha + bz * hb, c);
+  B.idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+}
+
 function dashes(B: Builder, pts: number[], w: number, y: number, c: RGB, dash: number, gap: number, offset = 0) {
   let carry = 0; // distance into the current dash/gap pattern
   for (let i = 0; i + 3 < pts.length; i += 2) {
@@ -180,19 +192,120 @@ function buildFlat(data: ChunkData, ox: number, oz: number) {
     ribbon(B, p, 0.1, 0, [128, 126, 124], -0.72);
   }
   const lodCount = B.idx.length;
+  // junctions: points where three or more road ends meet (a road passing through counts twice).
+  // Lane lines stop short of them, like real paint does.
+  const nodeKey = (x: number, z: number) => Math.round(x * 2) * 1000003 + Math.round(z * 2);
+  const nodes = new Map<number, { x: number; z: number; n: number; r: number }>();
+  for (const r of roads) {
+    if (r.c === 8) continue;
+    const m = r.p.length / 2;
+    for (let i = 0; i < m; i++) {
+      const x = r.p[i * 2], z = r.p[i * 2 + 1], k = nodeKey(x, z);
+      const e = nodes.get(k) ?? { x, z, n: 0, r: 0 };
+      e.n += i === 0 || i === m - 1 ? 1 : 2;
+      e.r = Math.max(e.r, ROAD_WIDTH[r.c] / 2 + 1.5);
+      nodes.set(k, e);
+    }
+  }
+  const junctions = [...nodes.values()].filter((e) => e.n >= 3);
+  const clip = (pts: number[]) => {
+    const near = junctions.filter((j) => {
+      for (let i = 0; i < pts.length; i += 2) if ((pts[i] - j.x) ** 2 + (pts[i + 1] - j.z) ** 2 < (j.r + 60) ** 2) return true;
+      return false;
+    });
+    if (!near.length) return [pts];
+    const runs: number[][] = [];
+    let cur: number[] = [];
+    const inside = (x: number, z: number) => near.some((j) => (x - j.x) ** 2 + (z - j.z) ** 2 < j.r * j.r);
+    let lx = 0, lz = 0, lastOut = false;
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const x0 = pts[i], z0 = pts[i + 1], x1 = pts[i + 2], z1 = pts[i + 3];
+      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0)));
+      for (let s = i === 0 ? 0 : 1; s <= steps; s++) {
+        const x = x0 + ((x1 - x0) * s) / steps, z = z0 + ((z1 - z0) * s) / steps;
+        if (inside(x, z)) {
+          // entering a junction: finish the run at the last point outside it
+          if (lastOut && (cur.length < 2 || cur[cur.length - 2] !== lx || cur[cur.length - 1] !== lz)) cur.push(lx, lz);
+          if (cur.length >= 4) runs.push(cur);
+          cur = [];
+          lastOut = false;
+        } else {
+          if (!cur.length || s === steps) cur.push(x, z); // run start, and every bend
+          lx = x; lz = z; lastOut = true;
+        }
+      }
+    }
+    if (cur.length >= 4) runs.push(cur);
+    return runs;
+  };
   for (const r of roads) {
     const w = ROAD_WIDTH[r.c];
-    if (r.c <= 1) {
-      dashes(B, r.p, 0.25, 0, LINE_WHITE, 3, 9, w / 4);
-      dashes(B, r.p, 0.25, 0, LINE_WHITE, 3, 9, -w / 4);
-    } else if (r.c <= 4) {
-      ribbon(B, r.p, 0.18, 0, LINE_YELLOW, 0.2);
-      ribbon(B, r.p, 0.18, 0, LINE_YELLOW, -0.2);
-      if (r.c <= 3) {
-        dashes(B, r.p, 0.18, 0, LINE_WHITE, 3, 7, w / 4);
-        dashes(B, r.p, 0.18, 0, LINE_WHITE, 3, 7, -w / 4);
+    for (const p of r.c <= 5 ? clip(r.p) : []) {
+      if (r.c <= 1) {
+        dashes(B, p, 0.25, 0, LINE_WHITE, 3, 9, w / 4);
+        dashes(B, p, 0.25, 0, LINE_WHITE, 3, 9, -w / 4);
+      } else if (r.c <= 4) {
+        ribbon(B, p, 0.18, 0, LINE_YELLOW, 0.2);
+        ribbon(B, p, 0.18, 0, LINE_YELLOW, -0.2);
+        if (r.c <= 3) {
+          dashes(B, p, 0.18, 0, LINE_WHITE, 3, 7, w / 4);
+          dashes(B, p, 0.18, 0, LINE_WHITE, 3, 7, -w / 4);
+        }
+      } else if (r.c === 5) dashes(B, p, 0.15, 0, LINE_YELLOW, 2.5, 6);
+    }
+  }
+  // crosswalks (ladder stripes) and stop lines on every approach to a signalled crossing
+  const sig = data.s ?? [];
+  const placed: number[] = [];
+  // is (x, z) on the asphalt of any road other than `skip`?
+  const onOther = (x: number, z: number, skip: { c: number; p: number[] }) => {
+    for (const o of roads) {
+      if (o === skip || o.c === 8) continue;
+      const hw = ROAD_WIDTH[o.c] / 2 + 1;
+      for (let k = 0; k + 3 < o.p.length; k += 2) {
+        const ax = o.p[k], az = o.p[k + 1], dx = o.p[k + 2] - ax, dz = o.p[k + 3] - az;
+        const l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < hw * hw) return true;
       }
-    } else if (r.c === 5) dashes(B, r.p, 0.15, 0, LINE_YELLOW, 2.5, 6);
+    }
+    return false;
+  };
+  for (let i = 0; i + 1 < sig.length; i += 2) {
+    const sx = ox + sig[i] / 10, sz = oz + sig[i + 1] / 10;
+    for (const r of roads) {
+      if (r.c > 5) continue;
+      let best = 16, ux = 0, uz = 0, qx = 0, qz = 0;
+      for (let k = 0; k + 3 < r.p.length; k += 2) {
+        const ax = r.p[k], az = r.p[k + 1], dx = r.p[k + 2] - ax, dz = r.p[k + 3] - az;
+        const l2 = dx * dx + dz * dz;
+        if (l2 < 1) continue;
+        const t = Math.max(0, Math.min(1, ((sx - ax) * dx + (sz - az) * dz) / l2));
+        const d = (ax + dx * t - sx) ** 2 + (az + dz * t - sz) ** 2;
+        if (d < best) { best = d; const l = Math.sqrt(l2); ux = dx / l; uz = dz / l; qx = ax + dx * t; qz = az + dz * t; }
+      }
+      if (best >= 16) continue;
+      const w = ROAD_WIDTH[r.c], nx = -uz, nz = ux;
+      for (const side of [-1, 1]) {
+        // step back from the junction until the crossing is clear of the other roads
+        let cx = 0, cz = 0, ok = false;
+        for (let back = 6; back <= 18; back += 1.5) {
+          cx = qx + ux * back * side; cz = qz + uz * back * side;
+          if (!onOther(cx, cz, r)) { ok = true; break; }
+        }
+        if (!ok) continue;
+        let dup = false;
+        for (let k = 0; k < placed.length; k += 2) if ((placed[k] - cx) ** 2 + (placed[k + 1] - cz) ** 2 < 64) { dup = true; break; }
+        if (dup) continue;
+        placed.push(cx, cz);
+        for (let t = -w / 2 + 0.6; t <= w / 2 - 0.4; t += 1.15) quad(B, cx + nx * t, cz + nz * t, ux, uz, 1.5, 0.27, CROSSWALK);
+        // stop line across the lanes coming towards the crossing (traffic keeps right)
+        const dx = -ux * side, dz = -uz * side; // approach direction
+        const rx = -dz, rz = dx;
+        const lx = cx + ux * side * 2.6, lz = cz + uz * side * 2.6;
+        quad(B, lx + rx * w / 4, lz + rz * w / 4, rx, rz, w / 4, 0.22, CROSSWALK);
+      }
+    }
   }
   return { geom: B.out(), lodCount, roads, waterPolys };
 }
@@ -302,7 +415,7 @@ self.onmessage = async (ev: MessageEvent<{ key: string; url: string }>) => {
       out.buildings.position.buffer, out.buildings.normal!.buffer, out.buildings.color.buffer, out.buildings.index.buffer,
       out.buildings.uv!.buffer, out.buildings.style!.buffer,
       out.flat.position.buffer, out.flat.color.buffer, out.flat.index.buffer, out.flat.style!.buffer,
-      props.trees.buffer, props.lamps.buffer, props.signals.buffer,
+      props.trees.buffer, props.lamps.buffer, props.signals.buffer, props.furniture.buffer, props.parked.buffer,
       grid.keys.buffer, grid.starts.buffer, grid.edges.buffer, water.buffer, ...roads.map((r) => r.p.buffer), ...trams.map((t) => t.buffer),
     ];
     (self as unknown as Worker).postMessage(out, transfer);

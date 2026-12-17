@@ -22,6 +22,8 @@ export class Car {
   frozen = false;
   y = 0; // height of the road under the car (NaN = not known yet)
   pitch = 0;
+  /** Extra solid things to bump into (returns push-out normal and depth). */
+  obstacles?: (x: number, z: number, fx: number, fz: number) => { nx: number; nz: number; depth: number } | null;
   private vy = 0;
   /** Real mode: returns the ground height under (x, z), searching down from fromY. */
   ground?: (x: number, z: number, fromY: number) => number | null;
@@ -126,19 +128,26 @@ export class Car {
     this.slip = Math.abs(side);
 
     const prevX = this.pos.x, prevZ = this.pos.y;
-    this.pos.addScaledVector(this.vel, dt);
-
-    // walls: push out, slide, lose speed
-    const p = { x: this.pos.x, z: this.pos.y };
-    const hit = resolveCircle(p, RADIUS);
-    if (hit) {
-      this.pos.set(p.x, p.z);
+    // move in small steps so a fast car can never jump across a wall in one frame
+    const steps = Math.max(1, Math.ceil((this.vel.length() * dt) / 0.7));
+    for (let i = 0; i < steps; i++) {
+      this.pos.addScaledVector(this.vel, dt / steps);
+      // walls: push out, slide, lose speed
+      const p = { x: this.pos.x, z: this.pos.y };
+      let hit = resolveCircle(p, RADIUS);
+      if (hit) this.pos.set(p.x, p.z);
+      else if (this.obstacles) {
+        // poles and tree trunks (the car's real box shape, so you can squeeze past them)
+        hit = this.obstacles(this.pos.x, this.pos.y, nf.x, nf.y);
+        if (hit) this.pos.add(new THREE.Vector2(hit.nx * hit.depth, hit.nz * hit.depth));
+      }
+      if (!hit) continue;
       const n = new THREE.Vector2(hit.nx, hit.nz);
       const into = this.vel.dot(n);
       if (into < 0) {
-        this.bump = -into;
+        this.bump = Math.max(this.bump, -into);
         this.vel.addScaledVector(n, -into * 1.15);
-        this.vel.multiplyScalar(Math.max(0.55, 1 - this.bump * 0.03));
+        this.vel.multiplyScalar(Math.max(0.55, 1 - -into * 0.03));
       }
       this.yawRate *= 0.7;
     }

@@ -3,6 +3,7 @@
 // type (SURF in palette.ts) that picks a photo texture: asphalt, paving slabs, grass, gravel…
 import * as THREE from 'three';
 import { textures, GROUND_SIZE, ATLAS_GLSL } from './materials';
+import { buildingUniforms } from './buildings';
 
 export const groundUniforms = {
   uGround: { value: null as THREE.Texture | null },
@@ -15,6 +16,8 @@ function texturedGround(mat: THREE.MeshLambertMaterial, fixedSurf?: number) {
     groundUniforms.uGround.value = textures.ground;
     groundUniforms.uGroundN.value = textures.groundN;
     Object.assign(shader.uniforms, groundUniforms);
+    const b = buildingUniforms;
+    Object.assign(shader.uniforms, { uTime: b.uTime, uNight: b.uNight, uSkyTop: b.uSkyTop, uSkyHor: b.uSkyHor, uSunDir: b.uSunDir, uSunCol: b.uSunCol });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float style;
@@ -30,12 +33,20 @@ varying float vSurf;
 uniform sampler2D uGround;
 uniform sampler2D uGroundN;
 uniform float uGroundSize[4];
+uniform float uTime; uniform float uNight;
+uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uSunDir; uniform vec3 uSunCol;
 vec3 bumpN = vec3(0.0);
+vec3 waterGlow = vec3(0.0);
 ${ATLAS_GLSL}
 float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+// small wind-driven waves: three layers of noise drifting in different directions
+float waveH(vec2 p) {
+  float t = uTime;
+  return vnoise(p * 0.35 + t * vec2(0.22, 0.08)) * 0.55 + vnoise(p * 1.1 - t * vec2(0.12, 0.3)) * 0.3 + vnoise(p * 3.3 + t * vec2(0.45, -0.25)) * 0.15;
 }
 vec3 groundTex(float cell, vec2 p) {
   vec2 uv = p / uGroundSize[int(cell)];
@@ -66,6 +77,24 @@ vec3 groundTex(float cell, vec2 p) {
     // grass, darker for woods; dry patches
     vec3 gr = groundTex(2.0, p);
     diffuseColor.rgb = gr * vec3(0.58, 0.8, 0.46) * mix(vec3(1.0), vc / vec3(0.2, 0.42, 0.1), 0.4) * (0.8 + 0.3 * big);
+  } else if (s == 5.0) {
+    // water: rippling mirror of the sky with sun glints; deep green-blue underneath (Lake Ontario)
+    vec3 V = normalize(cameraPosition - vWPos);
+    float dist = length(cameraPosition - vWPos);
+    float e = 0.25;
+    float k = 0.9 * (1.0 - smoothstep(40.0, 450.0, dist)) + 0.08;
+    float dx = waveH(p + vec2(e, 0.0)) - waveH(p - vec2(e, 0.0));
+    float dz = waveH(p + vec2(0.0, e)) - waveH(p - vec2(0.0, e));
+    vec3 N = normalize(vec3(-dx * k / (2.0 * e), 1.0, -dz * k / (2.0 * e)));
+    vec3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), 5.0);
+    vec3 sky = mix(uSkyHor, uSkyTop, pow(R.y, 0.5));
+    float sd = max(dot(R, normalize(uSunDir)), 0.0);
+    vec3 glint = uSunCol * (pow(sd, 350.0) * 10.0 + pow(sd, 30.0) * 0.25) * (1.0 - uNight);
+    diffuseColor.rgb = vec3(0.025, 0.07, 0.075) * (1.0 - fres);
+    waterGlow = sky * fres * 0.9 + glint;
+    bumpN = N;
   } else if (s == 6.0) {
     diffuseColor.rgb = groundTex(3.0, p * 2.0) * vc * 3.0;
   } else if (s == 7.0) {
@@ -91,7 +120,9 @@ vec3 groundTex(float cell, vec2 p) {
   }
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-if (bumpN != vec3(0.0)) normal = normalize((viewMatrix * vec4(bumpN, 0.0)).xyz);`);
+if (bumpN != vec3(0.0)) normal = normalize((viewMatrix * vec4(bumpN, 0.0)).xyz);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += waterGlow;`);
   };
   return mat;
 }

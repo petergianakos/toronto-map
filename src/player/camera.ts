@@ -9,13 +9,9 @@ const VIEWS = [
   { name: 'Hood', dist: -0.6, height: 1.35, look: 1.2 },
   { name: 'Sky', dist: 30, height: 38, look: 0 },
 ];
-// In Real Toronto mode the default chase sits higher, like a drone following the car: the 3D city is made
-// from aerial photos, so it looks best (and least "melted") seen a little from above.
-const REAL_CHASE = { name: 'Chase', dist: 13, height: 7, look: 1.2 };
 
 export class ChaseCamera {
   view = 0;
-  real = false;
   free = false;
   shake = 0;
   private pos = new THREE.Vector3();
@@ -72,7 +68,7 @@ export class ChaseCamera {
       cam.updateProjectionMatrix();
       return;
     }
-    const v = this.real && this.view === 0 ? REAL_CHASE : VIEWS[this.view];
+    const v = VIEWS[this.view];
     const speed = car.speed;
     // look where the car is heading, leaning a bit towards where it's actually going when drifting
     const f = car.forward;

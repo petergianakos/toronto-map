@@ -6,23 +6,23 @@ import { trafficCarGeometry, streetcarSectionGeometry } from '../player/car-mode
 import { ROAD_WIDTH } from './palette';
 import type { ChunkStreamer } from './streaming';
 
-interface Path { p: Float32Array; c: number; len: number[]; total: number }
+export interface Path { p: Float32Array; c: number; len: number[]; total: number }
 interface Agent {
   path: Path; d: number; dir: 1 | -1; speed: number; max: number;
   x: number; z: number; yaw: number; lane: number; kind: number; color: THREE.Color; wait: number;
 }
 
 const CAR_SPEED = [27, 22, 16, 14, 13, 11, 6, 14]; // m/s by road class
-const PAINT = [0x1d1f24, 0xe8e8e6, 0x8e9196, 0x5a5e63, 0x14284f, 0x6b0f12, 0x2f4a2c, 0xc9b28a, 0x9a9da1, 0x0e0e10, 0xd7d9db, 0x3c4b63].map((c) => new THREE.Color(c));
+export const PAINT = [0x1d1f24, 0xe8e8e6, 0x8e9196, 0x5a5e63, 0x14284f, 0x6b0f12, 0x2f4a2c, 0xc9b28a, 0x9a9da1, 0x0e0e10, 0xd7d9db, 0x3c4b63].map((c) => new THREE.Color(c));
 const tmp = new THREE.Object3D();
 
-function makePath(p: Float32Array, c: number): Path {
+export function makePath(p: Float32Array, c: number): Path {
   const len: number[] = [0];
   for (let i = 2; i < p.length; i += 2) len.push(len[len.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
   return { p, c, len, total: len[len.length - 1] };
 }
 /** Point and direction at distance d along a path. */
-function at(path: Path, d: number) {
+export function at(path: Path, d: number) {
   const { p, len } = path;
   let i = 1;
   while (i < len.length - 1 && len[i] < d) i++;
@@ -33,7 +33,7 @@ function at(path: Path, d: number) {
 }
 
 /** Endpoint index: which paths start or end near each point, so agents can turn onto the next street. */
-class Junctions {
+export class Junctions {
   private map = new Map<number, { path: Path; end: 0 | 1 }[]>();
   private key(x: number, z: number) { return Math.round(x / 2) * 100003 + Math.round(z / 2); }
   add(path: Path) {
@@ -67,6 +67,11 @@ export class Traffic {
   private tramJ = new Junctions();
   private version = -1;
   target = 30;
+  // the same street keeps the same Path object while its chunk stays loaded, so cars on it survive rebuilds
+  private pathCache = new WeakMap<object, Path>();
+  private view = { fx: 0, fz: -1 };
+  private last = { x: Infinity, z: 0 };
+  private warm = 0;
 
   constructor(scene: THREE.Scene, private streamer: ChunkStreamer) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3, envMapIntensity: 0.8 });
@@ -94,11 +99,13 @@ export class Traffic {
     this.tramJ = new Junctions();
     for (const c of this.streamer.loaded.values()) {
       for (const r of c.roads) if (r.c <= 5 || r.c === 7) {
-        const path = makePath(r.p, r.c);
+        let path = this.pathCache.get(r);
+        if (!path) this.pathCache.set(r, (path = makePath(r.p, r.c)));
         if (path.total > 4) { this.roadPaths.push(path); this.roadJ.add(path); }
       }
       for (const t of c.trams) {
-        const path = makePath(t, 2);
+        let path = this.pathCache.get(t);
+        if (!path) this.pathCache.set(t, (path = makePath(t, 2)));
         if (path.total > 4) { this.tramPaths.push(path); this.tramJ.add(path); }
       }
     }
@@ -119,7 +126,10 @@ export class Traffic {
       const d = Math.random() * path.total;
       const q = at(path, d);
       const dist = Math.hypot(q.x - px, q.z - pz);
-      if (dist < (tram ? 120 : 70) || dist > (tram ? 600 : 420)) continue;
+      if (dist < 60 || dist > (tram ? 650 : 480)) continue;
+      // appear only where the player isn't looking (behind the camera, or far off in the haze)
+      const facing = ((q.x - px) * this.view.fx + (q.z - pz) * this.view.fz) / dist;
+      if (this.warm <= 0 && facing > -0.2 && dist < 380) continue;
       const kind = Math.random() < 0.6 ? 0 : Math.random() < 0.75 ? 1 : 2;
       const a: Agent = {
         path, d, dir: Math.random() < 0.5 ? 1 : -1, speed: 0, max: tram ? 11 : CAR_SPEED[path.c] * (0.85 + Math.random() * 0.25),
@@ -134,7 +144,7 @@ export class Traffic {
   private laneOffset(a: Agent, tram: boolean) {
     if (tram) return 0; // each track is mapped on its own
     const w = ROAD_WIDTH[a.path.c];
-    return a.path.c <= 1 ? w / 4 + 0.6 : Math.max(1.6, w / 4);
+    return a.path.c <= 1 ? w / 4 + 0.6 : a.path.c === 5 ? 1.45 : a.path.c === 4 ? 2.1 : Math.max(1.6, w / 4);
   }
 
   private step(a: Agent, dt: number, tram: boolean, others: Agent[], player: { x: number; z: number; vx: number; vz: number }) {
@@ -195,17 +205,26 @@ export class Traffic {
   }
 
   frozen = false;
-  update(dt: number, px: number, pz: number, vx: number, vz: number, level: number) {
+  update(dt: number, px: number, pz: number, vx: number, vz: number, level: number, camFx = 0, camFz = -1) {
+    const fl = Math.hypot(camFx, camFz) || 1;
+    this.view.fx = camFx / fl; this.view.fz = camFz / fl;
     if (this.frozen) dt = 0;
     if (this.streamer.version !== this.version) {
       this.version = this.streamer.version;
       this.rebuildNetwork();
     }
     this.target = [12, 28, 45][level] ?? 28;
-    // keep the population up, drop agents that fell far behind
-    this.agents = this.agents.filter((a) => Math.hypot(a.x - px, a.z - pz) < 520);
-    this.streetcars = this.streetcars.filter((a) => Math.hypot(a.x - px, a.z - pz) < 750);
-    for (let i = 0; i < 3 && this.agents.length < this.target; i++) this.spawn(px, pz, false);
+    // keep the population up; drop agents only once they're far away and out of view
+    const keep = (a: Agent, far: number) => {
+      const dx = a.x - px, dz = a.z - pz, d = Math.hypot(dx, dz);
+      return d < far || (d < far * 1.8 && (dx * this.view.fx + dz * this.view.fz) / d > 0.3);
+    };
+    this.agents = this.agents.filter((a) => keep(a, 560));
+    this.streetcars = this.streetcars.filter((a) => keep(a, 750));
+    if (Math.hypot(px - this.last.x, pz - this.last.z) > 150) this.warm = 2;
+    this.last.x = px; this.last.z = pz;
+    this.warm -= Math.max(dt, 0.016);
+    for (let i = 0; i < (this.warm > 0 ? 30 : 3) && this.agents.length < this.target; i++) this.spawn(px, pz, false);
     if (this.streetcars.length < 5) this.spawn(px, pz, true);
     const player = { x: px, z: pz, vx, vz };
     for (const a of this.agents) this.step(a, dt, false, this.agents, player);

@@ -1,7 +1,7 @@
 // The player's car: a rounded four-door hatch built from side profiles, glossy clear-coated paint,
 // tinted glass, real wheels in proper arches (front ones steer, all of them spin), lights that glow.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const L = 4.4; // length (−z is the front)
 
@@ -47,6 +47,27 @@ function extrudeSide(shape: THREE.Shape, width: number, bevel: number) {
   return g;
 }
 
+/** Real cars aren't slabs: pinch the body in towards the nose and tail, and lean the sides in above the
+ * beltline. For the glass house, lean the sides in strongly towards the roof (tumblehome). */
+function sculpt(g: THREE.BufferGeometry, cabin: boolean, belt = 0.95) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    let f = 1;
+    const az = Math.abs(z);
+    f -= 0.1 * THREE.MathUtils.smoothstep(az, 1.3, 2.3);
+    if (z < 0) f -= 0.04 * THREE.MathUtils.smoothstep(az, 1.9, 2.3);
+    if (cabin) f -= 0.2 * THREE.MathUtils.clamp((y - belt) / 0.5, 0, 1);
+    else {
+      f -= 0.05 * THREE.MathUtils.smoothstep(y, belt - 0.25, belt);
+      f -= 0.03 * (1 - THREE.MathUtils.smoothstep(y, 0.3, 0.55)); // tuck in under the sills
+    }
+    p.setX(i, x * f);
+  }
+  // smooth shading across the panels, keeping sharp creases where surfaces meet at an angle
+  return toCreasedNormals(g, Math.PI / 5);
+}
+
 function wheel(paint: THREE.Material, tyreMat: THREE.Material, rimMat: THREE.Material) {
   const w = new THREE.Group();
   const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 20), tyreMat);
@@ -84,14 +105,14 @@ export function buildCarModel(color = 0x8c0d0d): CarModel {
   const chrome = new THREE.MeshStandardMaterial({ color: 0xbfc4c8, metalness: 1, roughness: 0.25 });
   const tyre = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.92 });
 
-  const shell = new THREE.Mesh(extrudeSide(bodyProfile(), 1.84, 0.12), paint);
-  const cabin = new THREE.Mesh(extrudeSide(cabinProfile(), 1.6, 0.1), glass);
-  // roof panel and pillars in body colour over the glass
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.05, 1.15), paint);
+  const shell = new THREE.Mesh(sculpt(extrudeSide(bodyProfile(), 1.86, 0.12), false), paint);
+  const cabin = new THREE.Mesh(sculpt(extrudeSide(cabinProfile(), 1.66, 0.1), true), glass);
+  // roof panel in body colour over the glass
+  const roof = new THREE.Mesh(sculpt(new THREE.BoxGeometry(1.3, 0.05, 1.15, 1, 1, 4).translate(0, 1.425, 0.42), true).translate(0, -1.425, -0.42), paint);
   roof.position.set(0, 1.425, 0.42);
   body.add(roof);
   // a dark underbody so you can't see through the wheel arches
-  const under = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.4, 4.1), black);
+  const under = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.36, 3.7), black);
   under.position.y = 0.48;
   // bumpers, grille, mirrors
   const grille = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 0.06), black);
@@ -101,6 +122,14 @@ export function buildCarModel(color = 0x8c0d0d): CarModel {
   const plate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.13, 0.02), new THREE.MeshStandardMaterial({ color: 0xeef0f4, roughness: 0.6 }));
   plate.position.set(0, 0.62, 2.39);
   body.add(shell, cabin, under, grille, rearBumper, plate);
+  // black window trim along the beltline, and dark lower sills
+  for (const sx of [-1, 1]) {
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 2.75), black);
+    trim.position.set(sx * 0.8, 0.97, 0.42);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 2.0), black);
+    sill.position.set(sx * 0.86, 0.36, 0.02);
+    body.add(trim, sill);
+  }
   for (const sx of [-1, 1]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.16), paint);
     m.position.set(sx * 1.0, 1.04, -0.85);
@@ -150,10 +179,10 @@ export function trafficCarGeometry(kind: number): THREE.BufferGeometry {
   };
   const white = new THREE.Color(1, 1, 1), glass = new THREE.Color(0.012, 0.016, 0.02), dark = new THREE.Color(0.02, 0.02, 0.022);
   const sy = kind === 0 ? 1 : kind === 1 ? 1.18 : 1.35;
-  const shell = extrudeSide(bodyProfile(), kind === 0 ? 1.8 : 1.9, 0.1);
+  const shell = sculpt(extrudeSide(bodyProfile(), kind === 0 ? 1.8 : 1.9, 0.1), false);
   shell.scale(1, sy, 1);
   add(shell, white);
-  const cab = extrudeSide(cabinProfile(), kind === 0 ? 1.56 : 1.7, 0.08);
+  const cab = sculpt(extrudeSide(cabinProfile(), kind === 0 ? 1.6 : 1.74, 0.08), true);
   if (kind > 0) {
     // boxier greenhouse for SUVs and vans: stretch it back and up
     cab.translate(0, -0.95, 0);
@@ -164,7 +193,7 @@ export function trafficCarGeometry(kind: number): THREE.BufferGeometry {
   const roof = new THREE.BoxGeometry(kind === 0 ? 1.42 : 1.56, 0.05, kind === 0 ? 1.1 : 1.6);
   roof.translate(0, kind === 0 ? 1.43 : kind === 1 ? 1.68 : 1.92, kind === 0 ? 0.42 : 0.35);
   add(roof, white);
-  const under = new THREE.BoxGeometry(1.66, 0.38, 4.0);
+  const under = new THREE.BoxGeometry(1.48, 0.36, 3.6);
   under.translate(0, 0.48, 0);
   add(under, dark);
   for (const [x, z] of [[-0.8, -1.35], [0.8, -1.35], [-0.8, 1.38], [0.8, 1.38]]) {
