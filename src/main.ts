@@ -14,6 +14,7 @@ import { Garage } from './ui/garage';
 import { ChaseCamera } from './player/camera';
 import { input, onKey, updateInput } from './player/input';
 import { Sky } from './fx/sky';
+import { Weather, type WeatherChoice } from './fx/weather';
 import { Post } from './fx/post';
 import { ReflectionProbe } from './fx/probe';
 import { Quality, type QualityLevel } from './fx/quality';
@@ -155,9 +156,13 @@ async function boot() {
   const nowPlaying = new NowPlaying(() => radio.next());
   radio.onNowPlaying = (a, b) => nowPlaying.show(a, b);
   onKey('KeyT', () => radio.next());
+  const weather = new Weather(scene, sky, sound);
+  weather.onChange = (text) => hud.toast(text);
   const settings = new Settings({
     getRadio: () => radio.level,
     setRadio: (level) => radio.setLevel(level),
+    getWeather: () => weather.choice,
+    setWeather: (w) => weather.set(w as WeatherChoice),
     getSound: () => sound.level,
     setSound: (level) => sound.setLevel(level),
     getQuality: () => (quality.auto ? 'auto' : quality.current.name),
@@ -256,6 +261,12 @@ async function boot() {
     streamer.update(fx, fz);
     ground.follow(fx, fz);
     focus.x = fx; focus.z = fz;
+    weather.update(dt, camera, quality.level);
+    // rain, snow and fog close in the view
+    const q = quality.current;
+    sky.fog.near = Math.max(8, q.fogNear * weather.fogMul * weather.fogMul);
+    sky.fog.far = Math.max(150, q.fogFar * weather.fogMul);
+    car.gripMul = weather.grip;
     sky.update(dt, camera, focus);
     updateLandmarks(performance.now() / 1000, sky.night);
     sky.updateEnv(renderer);
@@ -313,7 +324,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, garage, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe, sound, radio, renderPreview };
+  (window as any).__game = { car, garage, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post, probe, sound, radio, renderPreview, weather };
 }
 
 boot();

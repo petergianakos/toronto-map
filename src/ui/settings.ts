@@ -1,4 +1,4 @@
-// Settings panel: graphics quality, sound volume and radio volume.
+// Settings panel: graphics quality, sound volume, radio volume and the weather.
 
 export interface SettingsHandlers {
   getQuality: () => string;
@@ -7,6 +7,8 @@ export interface SettingsHandlers {
   setSound: (level: string) => void;
   getRadio: () => string;
   setRadio: (level: string) => void;
+  getWeather: () => string;
+  setWeather: (w: string) => void;
 }
 
 export class Settings {
@@ -35,12 +37,17 @@ export class Settings {
         <div class="seg radio">
           <button data-r="off">Off</button><button data-r="low">Low</button><button data-r="medium">Medium</button><button data-r="high">High</button>
         </div>
+        <div class="label">Weather</div>
+        <div class="seg weather">
+          <button data-w="auto">Auto</button><button data-w="clear">Clear</button><button data-w="rain">Rain</button><button data-w="snow">Snow</button><button data-w="fog">Fog</button>
+        </div>
         <button class="close">Done</button>
       </div>`;
     document.body.append(this.button, this.panel);
     this.panel.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => (b.onclick = () => { h.setQuality(b.dataset.q!); this.refresh(); }));
     this.panel.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) => (b.onclick = () => { h.setSound(b.dataset.s!); this.refresh(); }));
     this.panel.querySelectorAll<HTMLButtonElement>('[data-r]').forEach((b) => (b.onclick = () => { h.setRadio(b.dataset.r!); this.refresh(); }));
+    this.panel.querySelectorAll<HTMLButtonElement>('[data-w]').forEach((b) => (b.onclick = () => { h.setWeather(b.dataset.w!); this.refresh(); }));
     (this.panel.querySelector('.close') as HTMLButtonElement).onclick = () => this.toggle();
   }
 
@@ -57,5 +64,7 @@ export class Settings {
     this.panel.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
     const r = this.h.getRadio();
     this.panel.querySelectorAll<HTMLButtonElement>('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === r));
+    const w = this.h.getWeather();
+    this.panel.querySelectorAll<HTMLButtonElement>('[data-w]').forEach((b) => b.classList.toggle('on', b.dataset.w === w));
   }
 }

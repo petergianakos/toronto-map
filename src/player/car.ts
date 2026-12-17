@@ -17,6 +17,7 @@ export class Car {
   heading = 0; // compass bearing in radians (0 = north, + = clockwise)
   vel = new THREE.Vector2();
   yawRate = 0;
+  gripMul = 1; // less on wet or snowy roads (set by the weather)
   slip = 0; // how much it's sliding sideways (for effects)
   bump = 0; // impact strength this frame
   boostFuel = 1; // 0..1: drains while boosting, refills on its own
@@ -154,7 +155,7 @@ export class Car {
     const hb = input.handbrake;
     if (hb) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 7 * dt);
     // a bit more grip at speed (downforce), so fast corners stay planted unless you drift
-    const grip = hb ? 1.4 : S.grip + Math.min(3, Math.abs(vf) / 15);
+    const grip = (hb ? 1.4 : S.grip + Math.min(3, Math.abs(vf) / 15)) * this.gripMul;
     vr *= Math.exp(-grip * dt);
 
     // steering gets gentler as speed rises

@@ -7,6 +7,9 @@ import { textures, WALL_SIZE, WALL_MEAN, ATLAS_GLSL } from './materials';
 export const buildingUniforms = {
   uNight: { value: 0 },
   uTime: { value: 0 },
+  uWet: { value: 0 },
+  uRain: { value: 0 },
+  uSnow: { value: 0 },
   uSky: { value: new THREE.Color(0.7, 0.8, 0.9) },
   uSkyTop: { value: new THREE.Color(0.3, 0.5, 0.9) },
   uSkyHor: { value: new THREE.Color(0.7, 0.8, 0.9) },
@@ -46,6 +49,7 @@ varying float vStyle;
 varying vec3 vWPos;
 varying vec3 vWNor;
 uniform float uNight;
+uniform float uWet; uniform float uRain; uniform float uSnow;
 uniform float uTime;
 uniform vec3 uSky;
 uniform vec3 uSkyTop;
@@ -282,6 +286,13 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
     float base = mix(0.55, 1.0, smoothstep(0.0, 2.2, vWPos.y));
     float streak = 1.0 - 0.07 * smoothstep(0.55, 1.0, h21(vec2(floor(vFuv.x * 1.3), 0.0))) * (1.0 - farFade);
     diffuseColor.rgb *= base * streak;
+  }
+  // weather: rain soaks and darkens the walls; snow settles on roofs, ledges and anything facing up
+  if (uWet > 0.0) diffuseColor.rgb *= 1.0 - 0.26 * uWet * (abs(vWNor.y) < 0.5 ? 1.0 : 0.7);
+  if (uSnow > 0.0 && vWNor.y > 0.5) {
+    float n = h21(floor(vWPos.xz * 0.9));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96) * (0.9 + 0.1 * n), uSnow * smoothstep(0.5, 0.8, vWNor.y) * 0.95);
+    winMask *= 1.0 - uSnow;
   }
 }`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
