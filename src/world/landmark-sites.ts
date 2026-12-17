@@ -7,9 +7,9 @@ export interface LandmarkSite { id: string; name: string; lat: number; lon: numb
 export const LANDMARKS: readonly LandmarkSite[] = [
   { id: 'cn-tower', name: 'CN Tower', lat: 43.64256, lon: -79.38706, clear: 40 },
   { id: 'rogers-centre', name: 'Rogers Centre', lat: 43.64144, lon: -79.38917, clear: 125 },
-  { id: 'union-station', name: 'Union Station', lat: 43.64545, lon: -79.38055, clear: 70 },
+  { id: 'union-station', name: 'Union Station', lat: 43.64545, lon: -79.38055, clear: 70, osm: ['relation/area29488982'], parts: true },
   { id: 'scotiabank-arena', name: 'Scotiabank Arena', lat: 43.64347, lon: -79.37909, clear: 75 },
-  { id: 'old-city-hall', name: 'Old City Hall', lat: 43.65245, lon: -79.38185, clear: 62 },
+  { id: 'old-city-hall', name: 'Old City Hall', lat: 43.65245, lon: -79.38185, clear: 0, osm: ['relation/area6233'], parts: true },
   { id: 'city-hall', name: 'City Hall', lat: 43.65370, lon: -79.38420, clear: 92 },
   { id: 'royal-york', name: 'Royal York Hotel', lat: 43.64575, lon: -79.38320, clear: 48 },
   { id: 'gooderham', name: 'Gooderham Building', lat: 43.64872, lon: -79.37465, clear: 16 },
@@ -39,5 +39,6 @@ export const LANDMARKS: readonly LandmarkSite[] = [
   },
   { id: 'eaton-centre', name: 'Eaton Centre', lat: 43.65450, lon: -79.38070, clear: 0, osm: ['relation/area8642624'], parts: true },
   { id: 'casa-loma', name: 'Casa Loma', lat: 43.67812, lon: -79.40950, clear: 0, osm: ['relation/area396943332'], parts: true },
+  { id: 'st-lawrence', name: 'St. Lawrence Market', lat: 43.64880, lon: -79.37160, clear: 0, osm: ['relation/area49253538', 'relation/area49253908'], parts: true },
   { id: 'queens-park', name: "Queen's Park", lat: 43.66250, lon: -79.39200, clear: 0, osm: ['relation/area30179972'], parts: true },
 ];
