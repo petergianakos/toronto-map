@@ -438,7 +438,10 @@ function melLastman(): Part[] {
 }
 
 // ---------- landmarks built on real OpenStreetMap outlines (public/landmarks.json) ----------
-type Outline = { name?: string; o: number[]; i: number[][]; h?: number; mh?: number; rh?: number; rd?: number };
+type Outline = {
+  name?: string; o: number[]; i: number[][]; h?: number; mh?: number; rh?: number; rd?: number;
+  rs?: string; bc?: string; rc?: string; rm?: string; bm?: string; part?: number;
+};
 type Site = Record<string, Outline>;
 type Pt = [number, number];
 
@@ -620,6 +623,191 @@ function yorkdaleBoxes(): Part[] {
   return [box(420, 12, 60, 0, 0, 0, wall), box(60, 12, 260, -100, 0, 0, wall), box(60, 12, 200, 120, 0, 30, wall)];
 }
 
+/** A prism whose top is a plane sloping down towards `rd` (compass degrees), walls optionally leaning out. */
+function slopedPrism(pts: Pt[], bottom: number, top: number, rh: number, rd: number, lean: number, hex: string, style: number): Part {
+  const dir = THREE.MathUtils.degToRad(rd) + GRID;
+  const dx = Math.sin(dir), dz = -Math.cos(dir); // downhill, in the landmark frame
+  let lo = Infinity, hi = -Infinity;
+  for (const [x, z] of pts) { const t = x * dx + z * dz; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+  const yAt = (x: number, z: number) => top - rh * ((x * dx + z * dz - lo) / Math.max(0.5, hi - lo));
+  const topPt = (x: number, z: number): [number, number, number] => {
+    const y = yAt(x, z), k = (y - bottom) * lean;
+    return [x + dx * k, y, z + dz * k];
+  };
+  const pos: number[] = [];
+  const n = pts.length;
+  const ccw = pts.reduce((a, [x, z], i) => a + (pts[(i + 1) % n][0] - x) * (pts[(i + 1) % n][1] + z), 0) > 0;
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n];
+    const ta = topPt(ax, az), tb = topPt(bx, bz);
+    const quad = [[ax, bottom, az], [bx, bottom, bz], tb, [ax, bottom, az], tb, ta];
+    if (ccw) [quad[1], quad[2]] = [quad[2], quad[1]], [quad[4], quad[5]] = [quad[5], quad[4]];
+    for (const v of quad) pos.push(...v);
+  }
+  const tris = THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), []);
+  for (const t of tris) {
+    const vs = t.map((i) => topPt(pts[i][0], pts[i][1]));
+    const up = (vs[1][0] - vs[0][0]) * (vs[2][2] - vs[0][2]) - (vs[1][2] - vs[0][2]) * (vs[2][0] - vs[0][0]) < 0;
+    for (const v of up ? vs : [vs[0], vs[2], vs[1]]) pos.push(...v);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return paint(g, hex, style);
+}
+/** A roof rising from every edge of an outline to one apex (pyramid, or a cone on a round tower). */
+function apexRoof(pts: Pt[], y: number, h: number, hex: string, style: number, dome = false, barrel = false): Part {
+  let cx = 0, cz = 0;
+  for (const [x, z] of pts) { cx += x; cz += z; }
+  cx /= pts.length; cz /= pts.length;
+  // barrel: squeeze only across the long axis, so a long hall gets a vault instead of a point
+  let ax = 1, az = 0;
+  if (barrel) {
+    let sxx = 0, szz = 0, sxz = 0;
+    for (const [x, z] of pts) { sxx += (x - cx) ** 2; szz += (z - cz) ** 2; sxz += (x - cx) * (z - cz); }
+    const a = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+    ax = Math.cos(a); az = Math.sin(a);
+  }
+  const pull = (x: number, z: number, s: number): [number, number] => {
+    if (!barrel) return [cx + (x - cx) * s, cz + (z - cz) * s];
+    const along = (x - cx) * ax + (z - cz) * az, across = -(x - cx) * az + (z - cz) * ax;
+    return [cx + along * ax - across * s * az, cz + along * az + across * s * ax];
+  };
+  const n = pts.length;
+  const ccw = pts.reduce((a, [x, z], i) => a + (pts[(i + 1) % n][0] - x) * (pts[(i + 1) % n][1] + z), 0) > 0;
+  const pos: number[] = [];
+  const rings = dome ? 4 : 1;
+  for (let k = 0; k < rings; k++) {
+    // dome: stacked rings pulled in along a quarter circle
+    const a0 = (k / rings) * Math.PI / 2, a1 = ((k + 1) / rings) * Math.PI / 2;
+    const s0 = dome ? Math.cos(a0) : 1, s1 = dome ? Math.cos(a1) : 0;
+    const y0 = y + h * (dome ? Math.sin(a0) : 0), y1 = y + h * (dome ? Math.sin(a1) : 1);
+    for (let i = 0; i < n; i++) {
+      const [px, pz] = pts[i], [qx, qz] = pts[(i + 1) % n];
+      const pa0 = pull(px, pz, s0), pb0 = pull(qx, qz, s0), pa1 = pull(px, pz, s1), pb1 = pull(qx, qz, s1);
+      const A0 = [pa0[0], y0, pa0[1]], B0 = [pb0[0], y0, pb0[1]], A1 = [pa1[0], y1, pa1[1]], B1 = [pb1[0], y1, pb1[1]];
+      const quad = [A0, B0, B1, A0, B1, A1];
+      if (ccw) [quad[1], quad[2]] = [quad[2], quad[1]], [quad[4], quad[5]] = [quad[5], quad[4]];
+      for (const v of quad) pos.push(...v);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return paint(g, hex, style);
+}
+/** How round an outline is (1 = circle): towers get conical caps. */
+function roundness(pts: Pt[]): { round: number; r: number } {
+  let cx = 0, cz = 0;
+  for (const [x, z] of pts) { cx += x; cz += z; }
+  cx /= pts.length; cz /= pts.length;
+  const ds = pts.map(([x, z]) => Math.hypot(x - cx, z - cz));
+  const r = ds.reduce((a, b) => a + b, 0) / ds.length;
+  const dev = Math.max(...ds.map((d) => Math.abs(d - r)));
+  return { round: pts.length >= 8 ? 1 - dev / Math.max(r, 0.1) : 0, r };
+}
+
+/** Build a landmark from its OpenStreetMap 3D pieces (building:part), each with its real roof shape. */
+function osmPieces(d: Site, look: { wall: string; roof: string; copper: string; style: number; cones?: boolean }): Part[] {
+  const p: Part[] = [];
+  const all = Object.values(d);
+  const pieces = all.some((f) => f.part) ? all.filter((f) => f.part) : all;
+  for (const f of pieces) {
+    const pts = ring(f.o);
+    if (pts.length < 3) continue;
+    const top = f.h ?? 12, bottom = Math.min(f.mh ?? 0, top - 0.2);
+    if (top < 1.2) { p.push(slab(pts, Math.max(0.2, top - bottom), bottom, '#c9bfae', M.STONE)); continue; } // terraces, steps
+    const copper = f.rm === 'copper' || /green|#6|#5/.test(f.rc ?? '');
+    const glass = f.bm === 'glass';
+    const roofHex = f.rm === 'glass' ? '#7a9cab' : copper ? look.copper : look.roof;
+    const roofStyle = f.rm === 'glass' ? M.MIRROR : M.COPPER;
+    const wallHex = glass ? (f.bc && f.bc.startsWith('#') ? f.bc : '#3e5866') : f.bc && f.bc.startsWith('#') && !look.cones ? f.bc : look.wall;
+    const wallStyle = glass ? (top > 25 ? M.GLASS : M.MIRROR) : look.style;
+    const shape = f.rs ?? '';
+    const { round, r } = roundness(pts);
+    let rh = Math.min(f.rh ?? 0, top - bottom - 0.5);
+    let wallTop = top;
+    if (shape === 'skillion') {
+      // stone walls up to the eaves, then the sloping roof face (pieces of hipped roofs and steep tower caps)
+      const eaves = Math.max(bottom, top - Math.max(0.5, rh));
+      if (eaves - bottom > 0.3) p.push(slab(pts, eaves - bottom, bottom, wallHex, wallStyle));
+      p.push(slopedPrism(pts, eaves, top, top - eaves, f.rd ?? 0, 0, roofHex, roofStyle));
+      continue;
+    }
+    if (shape === 'pyramidal' || shape === 'hipped' || shape === 'cone' || shape === 'dome' || shape === 'onion' || shape === 'round') {
+      if (rh <= 0) rh = Math.min(r * 1.2, (top - bottom) * 0.4);
+      wallTop = top - rh;
+    } else if (look.cones && round > 0.75 && r < 9 && !shape) {
+      // round castle turrets: a tall pointed cap on top of the drawn height
+      rh = r * 2.2;
+      wallTop = top;
+    } else rh = 0;
+    p.push(slab(pts, Math.max(0.3, wallTop - bottom), bottom, wallHex, wallStyle));
+    if (rh > 0) {
+      const dome = shape === 'dome' || shape === 'onion', round = shape === 'round';
+      p.push(apexRoof(pts, wallTop, rh, dome && f.rm !== 'glass' ? look.copper : roofHex, roofStyle, dome || round, round));
+      if (round && f.rm === 'glass') p.push(...vaultRibs(pts, wallTop, rh));
+      if (!dome && rh > 4) p.push(cyl(0.05, 0.25, rh * 0.25, 5, centroidOf(pts, 0), wallTop + rh - 0.2, centroidOf(pts, 1), '#3c3f40'));
+    }
+  }
+  return p;
+}
+/** White steel arches across a glass barrel roof, every 6 m along its length. */
+function vaultRibs(pts: Pt[], y: number, rh: number): Part[] {
+  let cx = 0, cz = 0;
+  for (const [x, z] of pts) { cx += x; cz += z; }
+  cx /= pts.length; cz /= pts.length;
+  let sxx = 0, szz = 0, sxz = 0;
+  for (const [x, z] of pts) { sxx += (x - cx) ** 2; szz += (z - cz) ** 2; sxz += (x - cx) * (z - cz); }
+  const a = 0.5 * Math.atan2(2 * sxz, sxx - szz), ax = Math.cos(a), az = Math.sin(a);
+  let lo = Infinity, hi = -Infinity, half = 0;
+  for (const [x, z] of pts) {
+    const t = (x - cx) * ax + (z - cz) * az;
+    lo = Math.min(lo, t); hi = Math.max(hi, t);
+    half = Math.max(half, Math.abs(-(x - cx) * az + (z - cz) * ax));
+  }
+  const out: Part[] = [];
+  const n = pts.length;
+  for (let t = lo + 3; t < hi - 2; t += 6) {
+    // where this cross-line meets the outline: the hall's width right here
+    const ox = cx + ax * t, oz = cz + az * t, ux = -az, uz = ax;
+    let s0 = Infinity, s1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const [px, pz] = pts[i], [qx, qz] = pts[(i + 1) % n];
+      const ex = qx - px, ez = qz - pz;
+      const den = ux * ez - uz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const k = ((px - ox) * uz - (pz - oz) * ux) / den; // along the edge
+      if (k < 0 || k > 1) continue;
+      const sv = ((px - ox) * ez - (pz - oz) * ex) / den; // along the cross-line
+      s0 = Math.min(s0, sv); s1 = Math.max(s1, sv);
+    }
+    if (!(s1 > s0)) continue;
+    const half = (s1 - s0) / 2 - 0.2, mid = (s0 + s1) / 2;
+    const rib = new THREE.TorusGeometry(half, 0.18, 4, 12, Math.PI);
+    rib.scale(1, Math.min(rh, half) / half, 1);
+    rib.rotateY(-a + Math.PI / 2);
+    rib.translate(ox + ux * mid, y, oz + uz * mid);
+    out.push(paint(rib, '#f1efea'));
+  }
+  return out;
+}
+function centroidOf(pts: Pt[], k: 0 | 1): number {
+  return pts.reduce((a, q) => a + q[k], 0) / pts.length;
+}
+
+function casaLoma(d: Site): Part[] {
+  return osmPieces(d, { wall: '#ab9c84', roof: '#4b5052', copper: '#5d8a78', style: M.STONE_WIN, cones: true });
+}
+function eatonCentre(d: Site): Part[] {
+  // the mall under its long glass galleria, office towers of blue glass on top
+  return osmPieces(d, { wall: '#d3cfc6', roof: '#8d8f91', copper: '#6e9a88', style: M.OFFICE });
+}
+function queensPark(d: Site): Part[] {
+  // the Legislature: Romanesque pink-brown sandstone, slate roofs, copper domes
+  return osmPieces(d, { wall: '#a8735e', roof: '#4a4f52', copper: '#6e9a88', style: M.STONE_WIN });
+}
+
 /** ROM's Crystal: leaning aluminium shards with sloped tops, cut by slit windows. */
 function rom(d: Site): Part[] {
   const p: Part[] = [];
@@ -708,6 +896,9 @@ const BUILDERS: Record<string, { parts: (d: Site) => Part[]; edges: (x: number, 
     edges: (x, z, d) => Object.values(d).flatMap((f) => outlineEdges(x, z, f.o)),
   },
   rom: { parts: rom, edges: (x, z, d) => Object.values(d).flatMap((f) => outlineEdges(x, z, f.o)) },
+  'casa-loma': { parts: casaLoma, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
+  'eaton-centre': { parts: eatonCentre, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
+  'queens-park': { parts: queensPark, edges: (x, z, d) => Object.values(d).filter((f) => !f.part).flatMap((f) => outlineEdges(x, z, f.o)) },
 };
 
 /** Painted asphalt parking lot (rows of stalls), lying flat under the roads, in a landmark's frame. */

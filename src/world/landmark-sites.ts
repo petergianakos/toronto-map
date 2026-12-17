@@ -1,7 +1,8 @@
 // Where the hand-made landmarks stand. `clear` = radius (m) in which OSM buildings are removed.
 // `osm` = OpenStreetMap outlines (type/id) the model is built on: `npm run bake:landmarks` copies them
 // into public/landmarks.json, and the city bake leaves out every building standing inside them.
-export interface LandmarkSite { id: string; name: string; lat: number; lon: number; clear: number; osm?: readonly string[] }
+// `parts` = also take every OSM building:part inside the first outline (buildings mapped piece by piece in 3D).
+export interface LandmarkSite { id: string; name: string; lat: number; lon: number; clear: number; osm?: readonly string[]; parts?: boolean }
 
 export const LANDMARKS: readonly LandmarkSite[] = [
   { id: 'cn-tower', name: 'CN Tower', lat: 43.64256, lon: -79.38706, clear: 40 },
@@ -36,4 +37,7 @@ export const LANDMARKS: readonly LandmarkSite[] = [
       'relation/area1985433262', // the 1914 stone wing one shard sits on
     ],
   },
+  { id: 'eaton-centre', name: 'Eaton Centre', lat: 43.65450, lon: -79.38070, clear: 0, osm: ['relation/area8642624'], parts: true },
+  { id: 'casa-loma', name: 'Casa Loma', lat: 43.67812, lon: -79.40950, clear: 0, osm: ['relation/area396943332'], parts: true },
+  { id: 'queens-park', name: "Queen's Park", lat: 43.66250, lon: -79.39200, clear: 0, osm: ['relation/area30179972'], parts: true },
 ];
