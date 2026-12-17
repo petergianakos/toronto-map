@@ -153,7 +153,8 @@ export function addBuilding(B: BuildingBuilder, rec: number[], ring: number[], e
     const j = (i + 1) % n;
     const x0 = ring[i * 2], z0 = ring[i * 2 + 1], x1 = ring[j * 2], z1 = ring[j * 2 + 1];
     const len = Math.hypot(x1 - x0, z1 - z0) || 1;
-    const nx = -(z1 - z0) / len, nz = (x1 - x0) / len;
+    // outward normal (the ring runs so that this side faces the street)
+    const nx = (z1 - z0) / len, nz = -(x1 - x0) / len;
     const nn = [nx, 0, nz];
     const v = B.vcount;
     B.v(x0, minH, z0, nn, wallC, u, minH, style);
@@ -178,6 +179,15 @@ export function addBuilding(B: BuildingBuilder, rec: number[], ring: number[], e
     const v0 = B.vcount;
     for (let i = 0; i < n; i++) B.v(ring[i * 2], eave, ring[i * 2 + 1], [0, 1, 0], roofCol, ring[i * 2], ring[i * 2 + 1], STYLE.FLAT_ROOF);
     for (let i = 0; i < tri.length; i += 3) B.idx.push(v0 + tri[i], v0 + tri[i + 2], v0 + tri[i + 1]);
+    if (style !== STYLE.HOUSE && style !== STYLE.GLASS && style !== STYLE.INDUSTRIAL && h - minH > 5) {
+      // a projecting cornice under the roof line (stone-coloured on brick and stone buildings)
+      const stoneish = style === STYLE.BRICK || style === STYLE.STONE;
+      const cc: RGB = stoneish ? [206, 198, 182] : [wallC[0] * 0.95, wallC[1] * 0.95, wallC[2] * 0.95];
+      const ch = stoneish ? 0.7 : 0.45;
+      addBand(B, ring, eave - ch, eave, stoneish ? 0.35 : 0.22, cc);
+      // a ledge over the ground-floor shopfronts
+      if (minH < 1 && h > 8 && style !== STYLE.CONDO) addBand(B, ring, 4.45, 4.75, 0.18, cc);
+    }
     if (style !== STYLE.HOUSE && h - minH > 5) {
       // a low parapet wall around the roof edge, and rooftop clutter (AC units, vents)
       let cx = 0, cz = 0;
@@ -216,6 +226,40 @@ export function addBuilding(B: BuildingBuilder, rec: number[], ring: number[], e
     addRoof(B, box, roof, eave, roofH, roofCol, wallC, style, ring);
   }
   return h >= 18 || area > 900;
+}
+
+// A horizontal band (cornice, ledge) standing out from the walls by `off` between heights y0 and y1.
+function addBand(B: BuildingBuilder, ring: number[], y0: number, y1: number, off: number, c: RGB) {
+  const n = ring.length / 2;
+  const nrm: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const dx = ring[j * 2] - ring[i * 2], dz = ring[j * 2 + 1] - ring[i * 2 + 1];
+    const l = Math.hypot(dx, dz) || 1;
+    nrm.push([dz / l, -dx / l, l]);
+  }
+  const o: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = nrm[(i + n - 1) % n], b = nrm[i];
+    let mx = a[0] + b[0], mz = a[1] + b[1];
+    const ml = Math.hypot(mx, mz) || 1;
+    mx /= ml; mz /= ml;
+    const d = off / Math.max(0.5, mx * b[0] + mz * b[1]);
+    o.push([ring[i * 2] + mx * d, ring[i * 2 + 1] + mz * d]);
+  }
+  let u = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const len = nrm[i][2];
+    if (len < 0.3) { u += len; continue; }
+    const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
+    const mx = (ax + bx) / 2 - nrm[i][0], mz = (az + bz) / 2 - nrm[i][1];
+    B.face([[o[i][0], y0, o[i][1]], [o[i][0], y1, o[i][1]], [o[j][0], y1, o[j][1]], [o[j][0], y0, o[j][1]]], c, 248,
+      [[u, y0], [u, y1], [u + len, y1], [u + len, y0]], [mx, (y0 + y1) / 2, mz]);
+    B.face([[ax, y0, az], [bx, y0, bz], [o[j][0], y0, o[j][1]], [o[i][0], y0, o[i][1]]], [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7], 248, undefined, [mx, y0 + 1, mz]);
+    B.face([[ax, y1, az], [bx, y1, bz], [o[j][0], y1, o[j][1]], [o[i][0], y1, o[i][1]]], c, 248, undefined, [mx, y1 - 1, mz]);
+    u += len;
+  }
 }
 
 function addBox(B: BuildingBuilder, cx: number, cz: number, ux: number, uz: number, L: number, W: number, y0: number, y1: number, c: RGB, side: number = STYLE.INDUSTRIAL) {

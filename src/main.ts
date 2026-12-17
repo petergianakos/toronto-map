@@ -114,7 +114,7 @@ async function boot() {
     sky.fog.far = q.fogFar;
     camera.far = sky.fog.far + 150;
     camera.updateProjectionMatrix();
-    post.enabled = q.bloom;
+    post.setLevel(LEVELS.indexOf(q));
     sky.setShadows(renderer, q.shadows, q.shadows >= 2048 ? 160 : 110);
     scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
     streamer.radius = q.radius;
@@ -209,7 +209,7 @@ async function boot() {
   loop();
 
   // handles for automated screenshots / debugging
-  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds };
+  (window as any).__game = { car, chase, sky, streamer, traffic, camera, renderer, scene, quality, teleport, project, peds, post };
 }
 
 boot();
