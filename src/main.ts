@@ -126,6 +126,8 @@ async function boot() {
   if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, time: fastTime, settings: () => settings.toggle() });
 
   const sound = new Sound();
+  // try other engine sounds with ?engine=i4 / i6 / ev in the address (one per car later)
+  sound.setEngine(new URLSearchParams(location.search).get('engine') ?? 'v8');
   const settings = new Settings({
     getSound: () => sound.level,
     setSound: (level) => sound.setLevel(level),
