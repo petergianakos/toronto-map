@@ -6,6 +6,7 @@ import { ChunkStreamer, type MapIndex } from './world/streaming';
 import { createGround } from './world/terrain';
 import { createLandmarks, updateLandmarks } from './world/landmarks';
 import { Sound } from './audio/sound';
+import { setupFullscreen } from './ui/fullscreen';
 import { buildingUniforms } from './world/buildings';
 import { Car } from './player/car';
 import { ChaseCamera } from './player/camera';
@@ -121,6 +122,7 @@ async function boot() {
   onKey('KeyN', fastTime);
   onKey('KeyF', () => hud.toast(chase.toggleFree(car) ? 'Free-fly camera (drag to look, Q/E down/up)' : 'Back in the car'));
   onKey('Escape', () => fullmap.open && fullmap.toggle());
+  if (isTouchDevice()) setupFullscreen(document.body);
   if (isTouchDevice()) createTouchControls(document.body, { map: toggleMap, cam: cycleCam, time: fastTime, settings: () => settings.toggle() });
 
   const sound = new Sound();

@@ -35,8 +35,8 @@ export class Sound {
     this.level = localStorage.getItem('sound') ?? 'medium';
     if (!(this.level in VOLUMES)) this.level = 'medium';
     const kick = () => { this.start(); };
-    window.addEventListener('pointerdown', kick);
-    window.addEventListener('keydown', kick);
+    // iPhones only unlock sound on some kinds of tap, so listen for all of them
+    for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, kick);
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
       if (document.hidden) this.ctx.suspend(); else this.ctx.resume();
