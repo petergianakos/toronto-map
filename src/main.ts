@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import './fx/haze';
 import { project } from './world/projection';
 import { ChunkStreamer, type MapIndex } from './world/streaming';
 import { createGround } from './world/terrain';

@@ -8,9 +8,9 @@ const KEYS: { t: number; top: string; hor: string; sun: string; sunI: number; am
   { t: 0, top: '#060a1c', hor: '#1a2140', sun: '#6a7cff', sunI: 0.15, amb: 0.32 },
   { t: 5, top: '#0b1230', hor: '#2a2a50', sun: '#6a7cff', sunI: 0.15, amb: 0.34 },
   { t: 6.3, top: '#3a4a86', hor: '#ff9a5c', sun: '#ffb070', sunI: 0.9, amb: 0.55 },
-  { t: 8, top: '#4f8fd8', hor: '#ffd2a0', sun: '#ffe2b8', sunI: 2.2, amb: 0.85 },
-  { t: 12, top: '#3f86e0', hor: '#bfe0ff', sun: '#fff4e0', sunI: 2.8, amb: 1.0 },
-  { t: 17, top: '#4a84d0', hor: '#ffd9a8', sun: '#ffd8a0', sunI: 2.4, amb: 0.9 },
+  { t: 8, top: '#4f8fd8', hor: '#ffd2a0', sun: '#ffe2b8', sunI: 2.6, amb: 0.7 },
+  { t: 12, top: '#3f86e0', hor: '#bfe0ff', sun: '#fff4e0', sunI: 3.3, amb: 0.8 },
+  { t: 17, top: '#4a84d0', hor: '#ffd9a8', sun: '#ffd8a0', sunI: 2.8, amb: 0.72 },
   { t: 19.2, top: '#5a4a8a', hor: '#ff7a48', sun: '#ff8a50', sunI: 1.0, amb: 0.6 },
   { t: 20.5, top: '#141a3c', hor: '#3a2a50', sun: '#6a7cff', sunI: 0.2, amb: 0.38 },
   { t: 24, top: '#060a1c', hor: '#1a2140', sun: '#6a7cff', sunI: 0.15, amb: 0.32 },
@@ -140,7 +140,7 @@ export class Sky {
     this.sun.color.copy(k.sun);
     this.sun.intensity = k.sunI;
     this.hemi.intensity = k.amb * 1.35;
-    this.hemi.color.copy(k.top).lerp(new THREE.Color('#ffffff'), 0.5);
+    this.hemi.color.copy(k.top).lerp(new THREE.Color('#ffffff'), 0.35); // shadows take the sky's blue
     this.uniforms.uTop.value.copy(k.top);
     this.uniforms.uHor.value.copy(k.hor);
     this.uniforms.uSunCol.value.copy(k.sun);

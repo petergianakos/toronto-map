@@ -185,14 +185,21 @@ vec3 photoWall(float cell, vec2 uvM, vec3 tint, float tintAmt, vec3 N, vec3 T, v
       // shops: lit interiors in each shop's own colours, shelves, and a sign board over the windows
       float shop = floor(cu.x / 2.0);
       vec3 hue = 0.5 + 0.5 * cos(6.2831 * (h21(vec2(shop, 1.0)) + vec3(0.0, 0.33, 0.67)));
-      // inside: a dim room, shelves of colourful goods, bright ceiling lights near the top
-      float row = floor(vFuv.y * 6.0);
-      vec2 item = floor(vec2(vFuv.x * 8.0, row));
-      vec3 goods = 0.5 + 0.5 * cos(6.2831 * (h21(item + shop) + vec3(0.0, 0.33, 0.67)));
-      vec3 shopIn = vec3(0.16, 0.14, 0.12);
-      shopIn = mix(shopIn, goods * 0.3, step(0.45, h21(item * 1.3 + shop * 3.0)) * step(vFuv.y, 2.4) * 0.35 * (1.0 - far));
-      shopIn *= 0.75 + 0.25 * step(0.25, fract(vFuv.y * 6.0)); // shelf edges
-      shopIn += vec3(1.0, 0.95, 0.85) * smoothstep(2.9, 3.4, vFuv.y) * 0.55;
+      // the same room ray as the windows above, but a shop: shelves of goods on the walls, a tiled
+      // floor and strip lights on the ceiling
+      vec3 shopIn;
+      if (tr == ty && rd.y > 0.0) shopIn = vec3(0.5) + vec3(1.6, 1.55, 1.45) * step(abs(fract(hit.z / 1.6) - 0.5), 0.1) * step(abs(fract(hit.x / 2.0) - 0.5), 0.35);
+      else if (tr == ty) shopIn = vec3(0.4, 0.38, 0.36) * (0.85 + 0.15 * step(0.5, fract(floor(hit.x * 1.6) * 0.5 + floor(hit.z * 1.6) * 0.5)));
+      else {
+        float along = tr == tz ? hit.x : hit.z;
+        float shelf = floor(hit.y / 0.42);
+        vec3 goods = 0.5 + 0.5 * cos(6.2831 * (h21(vec2(floor(along * 2.2), shelf) + shop * 7.0) + vec3(0.0, 0.33, 0.67)));
+        float stocked = step(hit.y, 2.7) * step(0.35, hit.y) * step(0.1, fract(hit.y / 0.42)) * step(0.25, h21(vec2(floor(along * 2.2) + 3.0, shelf) + shop));
+        shopIn = mix(mix(vec3(0.6, 0.58, 0.55), hue, 0.18), mix(goods, vec3(0.5), 0.35) * 0.7, stocked);
+        shopIn *= (tr == tz ? 1.0 : 0.7) * (0.8 + 0.2 * step(0.1, fract(hit.y / 0.42)));
+      }
+      shopIn *= mix(1.0, 0.6, clamp(hit.z / D, 0.0, 1.0)) * 0.32;
+      shopIn = mix(shopIn, vec3(0.16, 0.14, 0.12) + vec3(0.12, 0.11, 0.1) * smoothstep(2.9, 3.4, vFuv.y), far);
       shopIn *= mix(vec3(1.0), hue * 1.4, 0.2);
       // street-level windows mostly show what's inside; the reflection is a faint, darker copy of the street
       float fs = 0.05 + 0.5 * pow(1.0 - clamp(dot(V, Np), 0.0, 1.0), 5.0);
