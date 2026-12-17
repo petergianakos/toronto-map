@@ -1,0 +1,19 @@
+Sound recordings used in the game (trimmed, levelled and looped).
+All are CC0 (public domain) from freesound.org, so no credit is required, but here they are anyway.
+
+crash-big1.mp3  <-  "Car Crash (with Glass)" by magnuswaker  https://freesound.org/s/592388/  (CC0)
+crash-big2.mp3  <-  "Car Crash" by squareal  https://freesound.org/s/237375/  (CC0)
+crash-mid1.mp3  <-  "Crash.wav" by CogFireStudios  https://freesound.org/s/420356/  (CC0)
+crash-mid2.mp3  <-  "S021_Metal_Impact_Mono.wav" by Pól  https://freesound.org/s/385937/  (CC0)
+crash-small1.mp3  <-  "Clank Car Crash Collision" by qubodup  https://freesound.org/s/151624/  (CC0)
+crash-small2.mp3  <-  "Metal Hit 2 " by dslrguide  https://freesound.org/s/321482/  (CC0)
+honk1.mp3  <-  "Car Horn Honk.wav" by DeVern  https://freesound.org/s/349922/  (CC0)
+honk2.mp3  <-  "05 Horn.wav" by 15HPanska_Ruttner_Jan  https://freesound.org/s/461679/  (CC0)
+honk3.mp3  <-  "Car horn beep beep two beeps honk honk" by AmishRob  https://freesound.org/s/423990/  (CC0)
+honk4.mp3  <-  "boedie_alfa_romeo_MiTo_honking_car_horn.wav" by boedie  https://freesound.org/s/457425/  (CC0)
+horn.mp3  <-  "Car Horn_Irritated driver stuck in traffic.wav" by wanaki  https://freesound.org/s/569613/  (CC0)
+tyre.mp3  <-  "Chrysler LHS tire squeal 04 (04-25-2009).wav" by audible-edge  https://freesound.org/s/71739/  (CC0)
+tyre2.mp3  <-  "Tire.ogg" by egomassive  https://freesound.org/s/536769/  (CC0)
+city.mp3  <-  "Ambience inner city traffic.wav" by dnlburnett  https://freesound.org/s/360777/  (CC0)
+
+The engine is not a recording: it is synthesised live in src/audio/engine-worklet.ts.
