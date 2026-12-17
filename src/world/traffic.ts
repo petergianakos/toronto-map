@@ -302,7 +302,7 @@ export class Traffic {
 
   /** Push a circle (the player's car) out of any traffic it overlaps, and knock that car about.
    * `vx, vz` = the player's velocity. Returns the push for the player, or null. */
-  collide(x: number, z: number, r: number, vx = 0, vz = 0) {
+  collide(x: number, z: number, r: number, vx = 0, vz = 0, mass = 1) {
     for (const a of this.agents) {
       const dx = x - a.x, dz = z - a.z;
       const d = Math.hypot(dx, dz);
@@ -314,7 +314,7 @@ export class Traffic {
         a.blocked = 0;
         if (into > 1.5) {
           // the car takes most of the hit: shoved away, a bit of the player's sideways motion, and a spin
-          const push = into * 0.85;
+          const push = into * 0.85 * mass; // a heavy truck sends cars flying
           a.kvx += -nx * push + vx * 0.15;
           a.kvz += -nz * push + vz * 0.15;
           const side = Math.sign(vx * -nz + vz * nx) || 1;

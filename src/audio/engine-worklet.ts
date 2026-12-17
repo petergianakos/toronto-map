@@ -40,6 +40,18 @@ export const ENGINES: Record<string, EnginePreset> = {
     pipes: [[120, 3, 1], [330, 4, 0.7], [760, 3, 0.4], [1700, 2.5, 0.2], [3600, 2, 0.07]],
     idle: 780, redline: 7400, muffler: 2900, rough: 0.05, intake: 0.25, pops: 0.6,
   },
+  // Italian-style V12: twelve even firings, high and smooth, screams to a very high redline
+  v12: {
+    name: 'V12', cylinders: 12, firing: [1, 0.97, 1.02, 0.98, 1.01, 0.96, 1, 0.98, 1.02, 0.97, 1.01, 0.99],
+    pipes: [[175, 3, 1], [470, 4, 0.75], [1080, 3, 0.5], [2400, 2.5, 0.25], [4700, 2, 0.08]],
+    idle: 1000, redline: 8800, muffler: 3600, rough: 0.04, intake: 0.35, pops: 0.8,
+  },
+  // big pickup V8: deep, lazy and lumpy, low redline
+  truck: {
+    name: 'Truck V8', cylinders: 8, firing: [1, 0.66, 0.92, 0.72, 1.06, 0.6, 0.88, 0.76],
+    pipes: [[68, 3, 1], [165, 4, 0.7], [380, 3, 0.35], [880, 2.5, 0.12], [1900, 2, 0.04]],
+    idle: 640, redline: 5600, muffler: 1150, rough: 0.2, intake: 0.12, pops: 0.15,
+  },
   // electric: no firings, just motor and inverter whine
   ev: {
     name: 'Electric', electric: true, cylinders: 0, firing: [],

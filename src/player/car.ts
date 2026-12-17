@@ -1,16 +1,14 @@
 // Arcade car: speed-sensitive steering, handbrake drifts, slides along walls.
 import * as THREE from 'three';
-import { buildCarModel, type CarModel } from './car-model';
+import type { CarModel } from './car-model';
+import { buildDesign } from './car-designs';
+import { type CarSpec } from './cars';
 import { input } from './input';
 import { resolveCircle, isWater } from '../world/collision';
 
-const MAX_SPEED = 52; // m/s (~187 km/h)
-const BOOST_SPEED = 68; // m/s (~245 km/h) while boosting
-const ACCEL = 15;
+// each car's speed, grip and steering come from its spec in cars.ts
 const BOOST_ACCEL = 2.1; // times normal pull while boosting
-const BRAKE = 36;
 const REVERSE_MAX = 12;
-const WHEELBASE = 2.7;
 const RADIUS = 1.9;
 
 export class Car {
@@ -38,8 +36,8 @@ export class Car {
   private spin = 0;
   private glow: THREE.Mesh;
 
-  constructor(scene: THREE.Scene) {
-    this.model = buildCarModel();
+  constructor(scene: THREE.Scene, public spec: CarSpec) {
+    this.model = buildDesign(spec.id, spec.color);
     this.body = this.model.body;
     this.tailMat = this.model.tail;
     this.group.add(this.model.root);
@@ -64,6 +62,18 @@ export class Car {
     this.glow = pool;
     this.group.add(pool);
     scene.add(this.group);
+  }
+
+  /** Swap to another car from the garage, keeping position and speed. */
+  setSpec(spec: CarSpec) {
+    this.spec = spec;
+    this.group.remove(this.model.root);
+    this.model.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
+    this.model = buildDesign(spec.id, spec.color);
+    this.body = this.model.body;
+    this.tailMat = this.model.tail;
+    this.group.add(this.model.root);
+    this.sync();
   }
 
   get speed() {
@@ -123,16 +133,17 @@ export class Car {
       this.boosting = false;
       if (!input.boost) this.boostFuel = Math.min(1, this.boostFuel + dt / 9);
     }
-    const top = this.boosting ? BOOST_SPEED : MAX_SPEED;
+    const S = this.spec;
+    const top = this.boosting ? S.boostSpeed : S.maxSpeed;
     if (thr > 0) {
-      if (vf < -0.5) vf += BRAKE * dt; // braking out of reverse
+      if (vf < -0.5) vf += S.brake * dt; // braking out of reverse
       else {
         // strong off the line, tapering towards top speed (gentler taper than before, so it feels punchier)
-        const pull = Math.max(0.12, 1 - (Math.max(0, vf) / top) ** 1.6); // (rolling back slightly: full pull, and no maths error)
-        vf += ACCEL * (this.boosting ? BOOST_ACCEL : 1) * thr * dt * pull;
+        const pull = Math.max(0.12, 1 - (Math.max(0, vf) / top) ** S.torque); // (rolling back slightly: full pull, and no maths error)
+        vf += S.accel * (this.boosting ? BOOST_ACCEL : 1) * thr * dt * pull;
       }
     } else if (thr < 0) {
-      if (vf > 0.5) vf -= BRAKE * dt;
+      if (vf > 0.5) vf -= S.brake * dt;
       else vf = Math.max(-REVERSE_MAX, vf - 9 * dt);
     } else {
       vf -= Math.sign(vf) * Math.min(Math.abs(vf), 2.2 * dt);
@@ -143,14 +154,14 @@ export class Car {
     const hb = input.handbrake;
     if (hb) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 7 * dt);
     // a bit more grip at speed (downforce), so fast corners stay planted unless you drift
-    const grip = hb ? 1.4 : 8.5 + Math.min(3, Math.abs(vf) / 15);
+    const grip = hb ? 1.4 : S.grip + Math.min(3, Math.abs(vf) / 15);
     vr *= Math.exp(-grip * dt);
 
     // steering gets gentler as speed rises
     const sp = Math.abs(vf);
-    const maxSteer = THREE.MathUtils.lerp(0.64, 0.11, Math.min(1, sp / 48));
+    const maxSteer = THREE.MathUtils.lerp(S.steer, S.steerFast, Math.min(1, sp / (S.maxSpeed * 0.92)));
     const steer = input.steer * maxSteer;
-    let target = (vf * Math.tan(steer)) / WHEELBASE;
+    let target = (vf * Math.tan(steer)) / (S.length * 0.6);
     if (hb && sp > 5) target *= 1.6;
     this.yawRate += (target - this.yawRate) * Math.min(1, 10 * dt);
     this.heading += this.yawRate * dt;
@@ -198,9 +209,9 @@ export class Car {
     if (this.ground) this.followGround(dt);
 
     // gear for the engine note: six gears spread over the speed range
-    const g = [0, 7, 15, 24, 34, 45, 99];
+    const g = [0, 7, 15, 24, 34, 45, 99], gs = S.maxSpeed / 52;
     let gi = 1;
-    while (gi < 6 && Math.abs(vf) > g[gi]) gi++;
+    while (gi < 6 && Math.abs(vf) > g[gi] * gs) gi++;
     this.gear = vf < -0.5 ? 0 : gi;
     this.tailMat.color.setRGB(input.throttle < 0 && vf > 0 ? 3 : 1.2, 0.04, 0.03);
     // wheels: front ones turn with the steering, all roll with the road

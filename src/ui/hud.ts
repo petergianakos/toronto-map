@@ -28,7 +28,7 @@ export class Hud {
       </div>
       <div class="clock">17:30</div>
       <div class="toast"></div>
-      <div class="help">${isTouch ? '' : 'WASD / arrows drive · Shift boost · Space drift · H horn · R reset · C camera · M map · N fast time · F free-fly'}</div>
+      <div class="help">${isTouch ? '' : 'WASD / arrows drive · Shift boost · Space drift · H horn · R reset · G garage · C camera · M map · N fast time · F free-fly'}</div>
       <div class="attrib">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
       <div class="fps"></div>
       <div class="rotate-hint">↻ Turn your phone sideways for the best view <button>OK</button></div>`;
